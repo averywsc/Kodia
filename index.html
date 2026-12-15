@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#3c2618" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Kodia — zero-backend, on-device physics-based 35mm, Super 8, and Vidicon analog camera and darkroom studio." />
+    <title>Kodia — Analog Camera & Darkroom</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/chassis.css" />
+    <link rel="stylesheet" href="css/firmware-osd.css" />
+    <link rel="stylesheet" href="css/controls.css" />
+    <link rel="stylesheet" href="css/lighttable.css" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #111214; color: #f2efe9; }
+      .boot-screen {
+        position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+        background: #111214; transition: opacity 0.3s ease;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      .boot-screen--off { opacity: 0; pointer-events: none; }
+      .boot-mark { text-align: center; }
+      .boot-brand { font-size: 18px; font-weight: 600; letter-spacing: 0.14em; color: #f2efe9; margin: 0 0 6px; }
+      .boot-log { color: #8c919b; font-size: 12px; max-height: 80px; overflow: hidden; }
+      .boot-line--fail { color: #f2746b; }
+    </style>
+  </head>
+  <body>
+    <div id="app" class="chassis" data-core="film" data-mode="capture">
+      <header id="hud-top" class="hud hud-top" aria-label="Camera Bar"></header>
+
+      <main id="stage" class="stage">
+        <section id="viewfinder" class="viewfinder" aria-label="Viewfinder">
+          <div class="vf-frame">
+            <canvas id="gl-canvas" class="viewfinder-canvas"></canvas>
+            <div id="vf-overlay" class="vf-overlay"></div>
+          </div>
+        </section>
+        <aside id="control-deck" class="control-deck" aria-label="Inspector"></aside>
+      </main>
+
+      <footer id="hud-bottom" class="hud hud-bottom" aria-label="Controls"></footer>
+
+      <section id="lighttable" class="lighttable" aria-label="Darkroom" hidden></section>
+      <section id="redevelop" class="redevelop" aria-label="Re-Develop" hidden></section>
+
+      <div id="toast-rail" class="toast-rail" aria-live="polite"></div>
+      <input id="import-input" type="file" accept="image/*,video/*,.dng,.DNG,.tif,.tiff,.mov,.mp4,.webm" multiple hidden />
+    </div>
+
+    <div id="boot-screen" class="boot-screen" aria-label="Loading">
+      <div class="boot-mark">
+        <p class="boot-brand">KODIA</p>
+        <div class="boot-log" data-boot-log></div>
+      </div>
+    </div>
+
+    <noscript>
+      <p style="padding: 24px; font-family: sans-serif">Kodia requires JavaScript and WebGL2.</p>
+    </noscript>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

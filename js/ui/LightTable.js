@@ -1,0 +1,310 @@
+/**
+ * AANALOG STUDIO — 5500K Illuminated Darkroom Light Table (#lighttable)
+ *
+ * Displays all developed stills & stitched reels alongside their paired raw originals:
+ *  - Filter tabs: ALL · 35MM · SUPER 8 · VIDICON · MATRIX
+ *  - Live asynchronous Developing Queue progress bars with instant FAST DEVELOP bypass
+ *  - Inline RAW / DEV toggle on every contact-sheet frame card
+ *  - Click any developed item to enter the Non-Destructive Re-Develop Console
+ */
+import { clear, downloadBlob, formatBytes, h } from './dom.js';
+
+export function mountLightTable(studio, container, { redevelop }) {
+  const { store, storage, queue, bus, audio } = studio;
+
+  let items = [];
+  let filter = 'all';
+  let refreshTimer = 0;
+  const rawViewIds = new Set();
+
+  const countBadge = h('span', { class: 'lt-subtitle' }, '0 items');
+  const storageBadge = h('span', { class: 'lt-subtitle' }, 'On-device');
+
+  const fastBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'fw-btn fw-btn--primary',
+      onClick: () => {
+        audio.playSwitchDetent(1.15);
+        queue.fastDevelopAll();
+        studio.toast('Developing queued items now', 'info');
+      },
+    },
+    'Develop All Now'
+  );
+
+  const backBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'fw-btn',
+      onClick: () => {
+        audio.playSwitchDetent(0.9);
+        studio.setMode('capture');
+      },
+    },
+    '← Camera'
+  );
+
+  const filterDefs = [
+    { id: 'all', label: 'All' },
+    { id: 'film', label: '35mm' },
+    { id: 'super8', label: 'Super 8' },
+    { id: 'vidicon', label: 'Vidicon' },
+    { id: 'matrix', label: 'Matrix' },
+  ];
+  const filterBtns = new Map();
+  const filterBar = h(
+    'div',
+    { class: 'lt-filters' },
+    ...filterDefs.map((f) => {
+      const b = h(
+        'button',
+        {
+          type: 'button',
+          class: `lt-filter-btn${f.id === filter ? ' is-active' : ''}`,
+          onClick: () => {
+            audio.playSwitchDetent(1.0);
+            filter = f.id;
+            for (const [k, btn] of filterBtns) btn.classList.toggle('is-active', k === filter);
+            renderGrid();
+          },
+        },
+        f.label
+      );
+      filterBtns.set(f.id, b);
+      return b;
+    })
+  );
+
+  const header = h(
+    'header',
+    { class: 'lt-header' },
+    h('div', { class: 'lt-header__left' }, backBtn, h('span', { class: 'lt-title' }, 'Darkroom'), countBadge, storageBadge),
+    h('div', { class: 'lt-header__right' }, filterBar, fastBtn)
+  );
+
+  const body = h('div', { class: 'lt-body' });
+  container.append(header, body);
+
+  async function loadItems() {
+    items = (await storage.getAll('items')).reverse(); // newest first
+    renderGrid();
+  }
+
+  async function resolveCardImage(imgEl, item) {
+    const wantRaw = rawViewIds.has(item.id);
+    const key = wantRaw
+      ? (item.blobs?.rawThumb || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null) || item.blobs?.thumb)
+      : (item.blobs?.thumb || item.blobs?.developed || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null));
+    if (!key) return;
+    const url = await storage.blobURL(key);
+    if (url && imgEl.isConnected) imgEl.src = url;
+  }
+
+  function renderGrid() {
+    const visible = filter === 'all' ? items : items.filter((i) => i.core === filter);
+    const pendingCount = items.filter((i) => i.status === 'queued' || i.status === 'developing').length;
+    const t = store.get('telemetry');
+
+    countBadge.textContent = `${visible.length} item${visible.length === 1 ? '' : 's'}${pendingCount ? ` · ${pendingCount} developing` : ''}`;
+    storageBadge.textContent = `${formatBytes(t.usage)} local`;
+    fastBtn.hidden = pendingCount === 0;
+
+    clear(body);
+    if (!visible.length) {
+      body.appendChild(
+        h(
+          'div',
+          { class: 'lt-empty' },
+          h(
+            'div',
+            { class: 'lt-empty__box' },
+            h('p', { style: { color: 'var(--text)', fontWeight: '600', fontSize: '15px', margin: '0 0 8px' } }, 'Your Darkroom is empty'),
+            h('p', { style: { margin: '0 0 18px', fontSize: '13px', color: 'var(--text-secondary)' } }, 'Shoot 35mm frames, develop a Super 8 roll, record Vidicon tape, or drop a RAW/photo/video into the camera.'),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'fw-btn fw-btn--primary',
+                onClick: () => studio.setMode('capture'),
+              },
+              'Back to Camera'
+            )
+          )
+        )
+      );
+      return;
+    }
+
+    const grid = h('div', { class: 'lt-grid' });
+    const now = Date.now();
+    const activeDevId = store.get('queue.developing');
+    const activeProg = store.get('queue.progress');
+
+    for (const item of visible) {
+      const isPending = item.status === 'queued' || item.status === 'developing';
+      const isReel = item.kind === 'reel' || item.kind === 'video';
+      const showingRaw = rawViewIds.has(item.id);
+
+      const img = h('img', { class: 'lt-card__img', alt: item.name });
+      resolveCardImage(img, item);
+
+      const statePill = isPending
+        ? h('span', { class: 'lt-pill lt-pill--amber' }, item.status === 'developing' ? 'Developing' : 'Queued')
+        : h('span', { class: `lt-pill ${showingRaw ? 'lt-pill--cyan' : 'lt-pill--green'}` }, showingRaw ? 'Raw Original' : isReel ? 'Reel Ready' : 'Developed');
+
+      const coreName = item.core === 'film' ? '35mm' : item.core === 'super8' ? 'Super 8' : item.core === 'vidicon' ? 'Vidicon' : 'Matrix';
+      const corePill = h('span', { class: 'lt-pill' }, `${coreName}${isReel ? ' · Video' : ''}`);
+
+      let devOverlay = null;
+      if (isPending) {
+        const remSec = Math.max(0, Math.ceil(((item.developReadyAt ?? 0) - now) / 1000));
+        const pct = item.id === activeDevId ? Math.round(activeProg * 100) : 0;
+        const label = item.status === 'developing' ? `Developing · ${pct}%` : remSec > 0 ? `Developing in ${remSec}s` : 'Starting…';
+        devOverlay = h(
+          'div',
+          { class: 'lt-card__dev-overlay' },
+          h('span', { class: 'lt-pill lt-pill--amber' }, label),
+          h('div', { class: 'lt-dev-bar' }, h('div', { class: 'lt-dev-bar__fill', style: { width: `${Math.max(8, pct)}%` } })),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'fw-btn fw-btn--primary',
+              style: { flex: '0 0 auto', height: '30px', padding: '0 14px', fontSize: '12px' },
+              onClick: (e) => {
+                e.stopPropagation();
+                audio.playSwitchDetent(1.15);
+                queue.fastDevelopAll(item.id);
+              },
+            },
+            'Develop Now'
+          )
+        );
+      }
+
+      const mediaBox = h(
+        'div',
+        {
+          class: 'lt-card__media',
+          onClick: () => {
+            if (isPending) return;
+            audio.playSwitchDetent(1.1);
+            redevelop.open(item);
+          },
+        },
+        img,
+        h('div', { class: 'lt-card__badges' }, corePill, statePill),
+        devOverlay
+      );
+
+      const rawBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'fw-btn',
+          title: 'Compare Raw Original vs Developed',
+          onClick: () => {
+            audio.playSwitchDetent(1.0);
+            if (rawViewIds.has(item.id)) rawViewIds.delete(item.id);
+            else rawViewIds.add(item.id);
+            renderGrid();
+          },
+        },
+        showingRaw ? 'Developed' : 'Raw'
+      );
+
+      const redevBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'fw-btn fw-btn--primary',
+          disabled: isPending,
+          onClick: () => {
+            audio.playSwitchDetent(1.05);
+            redevelop.open(item);
+          },
+        },
+        'Edit'
+      );
+
+      const exportBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'fw-btn',
+          disabled: !item.blobs?.developed,
+          onClick: async () => {
+            const blob = await storage.getBlob(item.blobs.developed);
+            if (!blob) return;
+            const ext = item.blobs.developed.split('.').pop() || 'png';
+            downloadBlob(blob, `kodia-${item.id}.${ext}`);
+          },
+        },
+        'Save'
+      );
+
+      const delBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'fw-btn fw-btn--danger',
+          style: { flex: '0 0 auto', padding: '0 11px' },
+          title: 'Delete item and raw original',
+          onClick: async () => {
+            if (!confirm(`Delete "${item.name}" and its raw original from this device?`)) return;
+            audio.playSwitchDetent(0.75);
+            await storage.deleteRecord('items', item.id);
+            await loadItems();
+          },
+        },
+        '×'
+      );
+
+      const dims = item.width && item.height ? `${item.width}×${item.height}` : '';
+      const card = h(
+        'article',
+        { class: 'lt-card' },
+        mediaBox,
+        h(
+          'div',
+          { class: 'lt-card__meta' },
+          h('div', { class: 'lt-card__title-row' }, h('span', { class: 'lt-card__name' }, item.name), h('span', { class: 'lt-card__dims' }, dims)),
+          h('div', { class: 'lt-card__actions' }, redevBtn, rawBtn, exportBtn, delBtn)
+        )
+      );
+      grid.appendChild(card);
+    }
+    body.appendChild(grid);
+  }
+
+  function setVisible(open) {
+    container.hidden = !open;
+    document.getElementById('app')?.setAttribute('data-mode', open ? 'lighttable' : 'capture');
+    clearInterval(refreshTimer);
+    if (open) {
+      loadItems();
+      // Keep live countdown timers smoothly ticking while Light Table is open
+      refreshTimer = setInterval(() => {
+        if (!container.hidden && items.some((i) => i.status === 'queued' || i.status === 'developing')) {
+          renderGrid();
+        }
+      }, 500);
+    }
+  }
+
+  store.subscribe('app.mode', (mode) => setVisible(mode === 'lighttable'));
+  bus.on('queue:enqueued', () => {
+    if (!container.hidden) loadItems();
+  });
+  bus.on('queue:ready', () => {
+    if (!container.hidden) loadItems();
+  });
+  bus.on('storage:changed', (ev) => {
+    if (!container.hidden && ev?.store === 'items') loadItems();
+  });
+
+  return { refresh: loadItems };
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Kodia",
+  "short_name": "Kodia",
+  "description": "Zero-backend, on-device physics-based 35mm, Super 8, and Vidicon analog camera and darkroom studio.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#1b130f",
+  "theme_color": "#3c2618",
+  "categories": ["photo", "video", "entertainment"],
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

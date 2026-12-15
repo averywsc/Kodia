@@ -1,0 +1,648 @@
+/* ==========================================================================
+   AANALOG STUDIO — Slick Leather Inspector & Bottom Camera Grip Controls
+   ========================================================================== */
+
+.deck-tabs-wrap {
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fw-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+}
+
+.fw-tab {
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.fw-tab:hover { color: var(--text); }
+
+.fw-tab.is-active {
+  background: linear-gradient(180deg, #3c3029 0%, #2d241e 100%);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 236, 212, 0.14);
+}
+
+.deck-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.fw-section { display: flex; flex-direction: column; gap: 13px; }
+.fw-section + .fw-section { padding-top: 18px; border-top: 1px solid var(--border); }
+
+.fw-section__head { display: flex; align-items: center; justify-content: space-between; }
+.fw-section__title { font-size: 11.5px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.02em; }
+.fw-section__badge { font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--accent); }
+
+/* ───────────────────────────── Silky Brass-Accent Sliders ───────────────────────────── */
+
+.detent { display: flex; flex-direction: column; gap: 6px; }
+.detent__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.detent__label { font-size: 13px; font-weight: 500; color: var(--text); }
+.detent__right { display: flex; align-items: center; gap: 6px; }
+
+.detent__value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  min-width: 48px;
+  text-align: right;
+}
+
+.detent__rst {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, color 120ms ease, background 120ms ease;
+}
+
+.detent__rst.is-dirty {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.detent__rst:hover { color: var(--text); background: rgba(242, 218, 188, 0.15); }
+
+.detent__track-wrap { position: relative; height: 22px; display: flex; align-items: center; }
+
+.detent__groove {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: rgba(242, 218, 188, 0.12);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.detent__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--pct, 50%);
+  background: linear-gradient(90deg, #b87b35, var(--accent));
+  border-radius: var(--r-pill);
+}
+
+.detent__default-mark {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 1.5px;
+  background: rgba(242, 218, 188, 0.25);
+  pointer-events: none;
+}
+
+.detent__input {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.detent__input::-webkit-slider-runnable-track { height: 4px; background: transparent; }
+
+.detent__input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 240, 220, 0.4);
+  background: radial-gradient(circle at 35% 30%, #fffaf2 0%, #dfd5c7 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 100ms ease, background 100ms ease;
+}
+
+.detent__input:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.detent__input:active::-webkit-slider-thumb { transform: scale(1.15); background: var(--accent); }
+
+.detent__input::-moz-range-track { height: 4px; background: transparent; }
+.detent__input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 240, 220, 0.4);
+  background: radial-gradient(circle at 35% 30%, #fffaf2 0%, #dfd5c7 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* ───────────────────────────── Pill Switches & Segmented Selectors ───────────────────────────── */
+
+.hw-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.hw-toggle__info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hw-toggle__label { font-size: 13px; font-weight: 500; color: var(--text); }
+.hw-toggle__sub { font-size: 11.5px; color: var(--text-muted); line-height: 1.35; }
+
+.hw-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: var(--r-pill);
+  background: rgba(242, 218, 188, 0.14);
+  transition: background 160ms ease;
+}
+
+.hw-switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f7f1e7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 160ms var(--ease);
+}
+
+.hw-toggle.is-on .hw-switch { background: var(--accent); }
+.hw-toggle.is-on .hw-switch__knob { transform: translateX(18px); }
+.hw-toggle--cyan.is-on .hw-switch { background: var(--cool); }
+.hw-toggle--green.is-on .hw-switch { background: var(--ok); }
+
+.seg-bank {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.seg-bank--wrap {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.seg-btn {
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-btn:hover { color: var(--text); }
+
+.seg-btn.is-active {
+  background: linear-gradient(180deg, #3c3029 0%, #2d241e 100%);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 236, 212, 0.14);
+}
+
+/* ───────────────────────────── Leather-Trim Film Stock Cards ───────────────────────────── */
+
+.dx-list { display: flex; flex-direction: column; gap: 7px; }
+
+.dx-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(48, 38, 32, 0.85) 0%, rgba(36, 29, 25, 0.85) 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.dx-card:hover {
+  background: linear-gradient(180deg, rgba(58, 46, 39, 0.92) 0%, rgba(44, 35, 30, 0.92) 100%);
+  border-color: var(--border-strong);
+}
+
+.dx-card.is-active {
+  background: linear-gradient(180deg, rgba(223, 161, 84, 0.16) 0%, rgba(44, 34, 27, 0.92) 100%);
+  border-color: var(--accent-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.dx-card__swatch {
+  width: 9px;
+  align-self: stretch;
+  min-height: 34px;
+  border-radius: var(--r-pill);
+  background: var(--strip-color, var(--accent));
+  flex-shrink: 0;
+  opacity: 0.88;
+}
+
+.dx-card.is-active .dx-card__swatch { opacity: 1; }
+
+.dx-card__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dx-card__top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dx-card__name { font-size: 13px; font-weight: 600; color: var(--text); }
+.dx-card.is-active .dx-card__name { color: var(--accent); }
+.dx-card__spec { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
+.dx-card__desc { font-size: 11.5px; color: var(--text-secondary); line-height: 1.35; }
+
+/* ───────────────────────────── Cartridge Bay, 36-Exp Roll & Matrix Patchbay ───────────────────────────── */
+
+.cartridge-bay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.spool-deck { width: 100%; }
+.spool-svg { width: 100%; height: 50px; display: block; }
+
+.cartridge-meter {
+  height: 6px;
+  background: rgba(242, 218, 188, 0.1);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+
+.cartridge-meter__bar {
+  height: 100%;
+  background: linear-gradient(90deg, #b87b35, var(--accent));
+  border-radius: var(--r-pill);
+  transition: width 220ms ease;
+}
+
+.cartridge-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.action-row { display: flex; gap: 8px; }
+
+.fw-btn {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: linear-gradient(180deg, #352b25 0%, #28201b 100%);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 212, 0.1);
+  transition: background 120ms ease, border-color 120ms ease, filter 120ms ease;
+}
+
+.action-row .fw-btn { flex: 1; }
+.fw-btn:hover { filter: brightness(1.1); border-color: rgba(242, 218, 188, 0.28); }
+.fw-btn:disabled { opacity: 0.4; cursor: default; }
+
+.fw-btn--primary {
+  background: linear-gradient(180deg, #e8b164 0%, #cf8b3c 100%);
+  border-color: rgba(255, 232, 196, 0.45);
+  color: #1c1208;
+  box-shadow: 0 4px 14px rgba(207, 139, 60, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.fw-btn--danger { border-color: rgba(226, 74, 64, 0.4); color: #f5948d; }
+.fw-btn--danger:hover { background: var(--rec-soft); }
+
+.matrix-chain { display: flex; flex-direction: column; gap: 4px; }
+
+.matrix-node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.matrix-node__idx { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--accent); }
+.matrix-node__name { flex: 1; font-size: 13px; font-weight: 600; color: var(--text); }
+.matrix-node__ops { display: flex; gap: 4px; }
+
+.matrix-node__ops button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  background: rgba(242, 218, 188, 0.08);
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.matrix-node__ops button:hover { background: rgba(242, 218, 188, 0.16); color: var(--text); }
+.matrix-node__ops button:disabled { opacity: 0.25; cursor: default; }
+.matrix-wire { text-align: center; font-size: 11px; color: var(--text-muted); line-height: 1.2; }
+
+/* ───────────────────────────── Leather & Brushed-Trim Bottom Camera Grip ───────────────────────────── */
+
+.hud-bottom {
+  position: relative;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 0 22px;
+  background-image:
+    var(--leather-pebble),
+    linear-gradient(180deg, #2d211a 0%, #1d1510 100%);
+  border-top: 1px solid var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 200, 0.14),
+    0 -10px 26px rgba(0, 0, 0, 0.55);
+}
+
+.hud-bottom::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 4px;
+  height: 1.5px;
+  background-image: var(--stitch-thread);
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.transport-left,
+.transport-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.transport-right { justify-content: flex-end; }
+.transport-center { display: flex; align-items: center; gap: 18px; }
+
+.source-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(16, 12, 10, 0.72);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.hw-key {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, #312721 0%, #241d18 100%);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 212, 0.08);
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.source-cluster .hw-key {
+  height: 32px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.hw-key:hover { color: var(--text); border-color: var(--border-strong); }
+.hw-key:disabled { opacity: 0.35; cursor: default; }
+
+.hw-key.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.source-cluster .hw-key.is-active {
+  background: linear-gradient(180deg, #3c3029 0%, #2d241e 100%);
+  border-color: transparent;
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.hw-key--cyan.is-active {
+  background: var(--cool-soft);
+  border-color: rgba(118, 197, 209, 0.45);
+  color: var(--cool);
+}
+
+.hw-key__badge {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #1c1208;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+/* Live Last-Capture Film Roll Thumbnail Button (like native iOS camera apps) */
+.darkroom-thumb-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, #312721 0%, #231c17 100%);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 212, 0.1);
+  transition: border-color 140ms ease, filter 140ms ease;
+}
+
+.darkroom-thumb-btn:has(.darkroom-thumb__img:not([hidden])) {
+  padding: 3px 14px 3px 4px;
+}
+
+.darkroom-thumb-btn:hover { border-color: var(--accent-border); filter: brightness(1.06); }
+
+.darkroom-thumb__img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #14100d;
+  border: 1px solid rgba(255, 240, 220, 0.22);
+  display: block;
+}
+
+.zoom-rocker {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 3px;
+  background: rgba(16, 12, 10, 0.72);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+}
+
+.zoom-rocker__btn {
+  width: 30px;
+  height: 100%;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.zoom-rocker__btn:hover { background: var(--bg-surface); color: var(--text); }
+.zoom-rocker__btn:active { background: var(--accent); color: #1c1208; }
+
+.zoom-rocker__val {
+  min-width: 42px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Iconic Brushed-Champagne-Ring Leather Camera Shutter Button */
+.shutter-btn {
+  width: 64px;
+  height: 64px;
+  padding: 4px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(242, 226, 202, 0.85);
+  background: linear-gradient(145deg, rgba(255, 245, 230, 0.14), rgba(0, 0, 0, 0.4));
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.58),
+    0 0 0 3px rgba(18, 13, 10, 0.75);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 95ms ease, border-color 140ms ease;
+}
+
+.shutter-btn:hover { border-color: #fff6e8; }
+.shutter-btn:active { transform: scale(0.93); }
+
+.shutter-btn__dish {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #fffaf2 0%, #e7dac8 68%, #c7b497 100%);
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.78), inset 0 -2px 5px rgba(0, 0, 0, 0.26);
+  transition: all 150ms var(--ease);
+}
+
+/* Subtle classic threaded cable-release shutter center dimple */
+.shutter-btn__dish::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 40% 40%, #8f806d 0%, #4d4236 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: opacity 120ms ease;
+}
+
+.shutter-btn--cine .shutter-btn__dish::after,
+.shutter-btn.is-recording .shutter-btn__dish::after {
+  opacity: 0;
+}
+
+.shutter-btn--cine .shutter-btn__dish {
+  background: radial-gradient(circle at 38% 32%, #ff7a70 0%, var(--rec) 60%, #ad2219 100%);
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.35);
+}
+
+.shutter-btn.is-recording { border-color: var(--rec); }
+.shutter-btn.is-recording .shutter-btn__dish {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--rec);
+}
+
+@media (max-width: 880px) {
+  .hud-bottom { padding: 0 12px; gap: 8px; }
+  .zoom-rocker { display: none; }
+  .hw-key { padding: 0 10px; font-size: 11.5px; }
+}

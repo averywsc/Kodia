@@ -1,0 +1,385 @@
+/* ==========================================================================
+   AANALOG STUDIO — Whisper-Quiet Viewfinder Overlay & Floating Loupe Pill
+   Zero visual clutter over your image · Appears softly only when needed
+   ========================================================================== */
+
+/* Etched Ground-Glass Composition Guides (Rule of Thirds / Golden Ratio / Crosshair) */
+.vf-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.vf-grid[hidden] { display: none; }
+
+.vf-grid line,
+.vf-grid circle {
+  stroke: rgba(250, 244, 235, 0.26);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Live Frosted RGB Exposure Histogram Widget */
+.vf-histogram {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  width: 148px;
+  height: 58px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: rgba(22, 16, 12, 0.78);
+  border: 1px solid rgba(247, 224, 194, 0.16);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 8;
+}
+
+.vf-histogram[hidden] { display: none; }
+
+.vf-histogram canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Large Clean Mechanical Self-Timer Countdown */
+.vf-countdown {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 72px;
+  font-weight: 600;
+  color: rgba(250, 244, 235, 0.92);
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.vf-countdown[hidden] { display: none; }
+
+/* Compare Labels when full-frame Raw | Film split is active */
+.vf-compare-labels {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 24px;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.vf-compare-labels[hidden] { display: none; }
+
+/* Ultra-subtle optical framing corner ticks */
+.vf-optics {
+  position: absolute;
+  inset: 20px;
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 200ms ease;
+}
+
+.vf-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: rgba(255, 255, 255, 0.28);
+  border-style: solid;
+  border-width: 0;
+}
+
+.vf-corner--tl { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; border-top-left-radius: 3px; }
+.vf-corner--tr { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; border-top-right-radius: 3px; }
+.vf-corner--bl { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; border-bottom-left-radius: 3px; }
+.vf-corner--br { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; border-bottom-right-radius: 3px; }
+
+/* Minimal Top Floating Status Bar (only shows active recording tally or override pills) */
+.vf-top-osd {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.vf-flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(16, 18, 21, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.vf-pill--accent { color: var(--accent); border-color: var(--accent-border); }
+.vf-pill--cool { color: var(--cool); border-color: rgba(110, 196, 210, 0.4); }
+.vf-pill--ok { color: var(--ok); border-color: rgba(120, 201, 132, 0.4); }
+.vf-pill--rec {
+  background: rgba(42, 12, 11, 0.86);
+  border-color: rgba(229, 72, 63, 0.65);
+  color: #ffd0cd;
+}
+
+.vf-pill[hidden] { display: none; }
+
+.vf-tally__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rec);
+  animation: rec-pulse 1s ease-in-out infinite;
+}
+
+/* ───────────────────────────── Interactive AF / AE Focus Box & Vertical EV Scale ───────────────────────────── */
+
+.vf-reticle {
+  position: absolute;
+  width: 66px;
+  height: 66px;
+  transform: translate(-50%, -50%) scale(1.06);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 160ms var(--ease);
+}
+
+.vf-reticle.is-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.vf-reticle__frame {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.vf-reticle.is-locked .vf-reticle__frame {
+  border-color: var(--ok);
+}
+
+.vf-reticle__tag {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  background: rgba(16, 18, 21, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-pill);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+
+.vf-reticle.is-locked .vf-reticle__tag {
+  color: var(--ok);
+}
+
+.vf-ev-ruler {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  background: rgba(16, 18, 21, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-md);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.vf-reticle.is-ev-drag .vf-ev-ruler,
+.vf-reticle.is-locked .vf-ev-ruler { opacity: 1; }
+
+.vf-ev-ruler__track {
+  position: relative;
+  width: 2px;
+  flex: 1;
+  margin: 4px 0;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+}
+
+.vf-ev-ruler__thumb {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--accent);
+}
+
+.vf-ev-ruler__val {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ───────────────────────────── Floating 400% Microscope Pill & Imported Media Bar ───────────────────────────── */
+
+.vf-loupe-hud {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(20, 22, 26, 0.88);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+  z-index: 12;
+}
+
+.vf-loupe-hud[hidden] { display: none; }
+
+.vf-loupe-hud__tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.vf-loupe-hud__btn {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vf-loupe-hud__btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+
+.vf-loupe-hud__btn.is-active {
+  background: var(--accent);
+  color: #161006;
+}
+
+.vf-loupe-hud__wiper {
+  width: 96px;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+
+.vf-video-bar {
+  position: absolute;
+  bottom: 18px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(20, 22, 26, 0.86);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  z-index: 11;
+}
+
+.vf-video-bar[hidden] { display: none; }
+
+.vf-video-bar button {
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vf-video-bar button:hover { background: rgba(255, 255, 255, 0.14); }
+
+.vf-video-bar__name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Clean Shutter Blink & Drag-and-Drop Overlay */
+.vf-shutter-flash {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 14;
+}
+
+.vf-shutter-flash.is-firing {
+  animation: curtain-snap 150ms ease-out;
+}
+
+@keyframes curtain-snap {
+  0% { opacity: 0.9; }
+  45% { opacity: 0.94; }
+  100% { opacity: 0; }
+}
+
+.vf-dropzone {
+  position: absolute;
+  inset: 14px;
+  display: grid;
+  place-items: center;
+  background: rgba(16, 18, 21, 0.86);
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+  z-index: 16;
+}
+
+.viewfinder.is-dragover .vf-dropzone { opacity: 1; }

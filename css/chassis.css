@@ -1,0 +1,311 @@
+/* ==========================================================================
+   KODIA — Two-Tone Cognac Saddle & Espresso Vulcanite Leather Camera Chassis
+   ========================================================================== */
+
+.chassis {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--bot-h);
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  background-color: var(--bg-body);
+  background-image:
+    var(--leather-pebble),
+    radial-gradient(110% 80% at 35% 15%, rgba(120, 78, 48, 0.22), transparent 65%),
+    linear-gradient(180deg, #211712 0%, #150f0c 100%);
+  overflow: hidden;
+}
+
+/* ───────────────────────────── Cognac Saddle-Leather Top Cap Plate ───────────────────────────── */
+
+.hud-top {
+  position: relative;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 0 22px;
+  /* Rich cognac saddle-brown top leather cap (classic vintage camera / old Instagram aesthetic) */
+  background-image:
+    var(--leather-cognac),
+    linear-gradient(180deg, #5c3d29 0%, #482e1e 55%, #372215 100%);
+  border-bottom: 1.5px solid rgba(25, 14, 8, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 200, 0.24),
+    inset 0 -1px 0 rgba(255, 214, 168, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+/* Authentic saddle-stitch thread seam along bottom edge of cognac leather cap */
+.hud-top::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 4px;
+  height: 1.5px;
+  background-image: var(--stitch-thread);
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+}
+
+/* Iconic Heritage 4-Stripe Ribbon running vertically across top-left cognac leather cap */
+.brand-plate {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+}
+
+.heritage-ribbon {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 24px;
+  height: 100%;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset -1px 0 0 rgba(0, 0, 0, 0.35),
+    0 0 10px rgba(0, 0, 0, 0.3);
+  flex-shrink: 0;
+}
+
+.heritage-ribbon span:nth-child(1) { background: linear-gradient(180deg, #df5c52 0%, #b83d34 100%); }
+.heritage-ribbon span:nth-child(2) { background: linear-gradient(180deg, #ebae52 0%, #c4842b 100%); }
+.heritage-ribbon span:nth-child(3) { background: linear-gradient(180deg, #74be84 0%, #4e915d 100%); }
+.heritage-ribbon span:nth-child(4) { background: linear-gradient(180deg, #5aaac2 0%, #3a7f96 100%); }
+
+.brand-name {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fdf6ec;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.brand-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(229, 165, 83, 0.5);
+}
+
+.brand-dot--rec {
+  background: var(--rec);
+  box-shadow: 0 0 10px rgba(226, 74, 64, 0.9);
+  animation: rec-pulse 1s ease-in-out infinite;
+}
+
+/* Recessed Espresso Mode Selector Pill set cleanly into Cognac Cap */
+.core-dial {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(20, 12, 8, 0.62);
+  border: 1px solid rgba(255, 232, 200, 0.14);
+  border-radius: var(--r-pill);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 232, 200, 0.12);
+}
+
+.core-btn {
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: rgba(250, 240, 226, 0.74);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.core-btn:hover { color: #fffaf2; }
+
+.core-btn.is-active {
+  background: linear-gradient(180deg, #faf2e6 0%, #dfd2be 100%);
+  color: #24170f;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Right Status Pill */
+.top-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 14px;
+  background: rgba(20, 12, 8, 0.58);
+  border: 1px solid rgba(255, 232, 200, 0.15);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 5px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #d6c5b4;
+  white-space: nowrap;
+}
+
+.status-pill__main { color: #fdf6ec; font-weight: 600; }
+.status-pill__sep { width: 1px; height: 12px; background: rgba(255, 232, 200, 0.2); }
+.status-pill__accent { color: #f2be72; }
+.status-pill__cool { color: #8fdbe6; }
+.status-pill__warn { color: #ff8078; }
+
+.deck-toggle-btn {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 232, 200, 0.24);
+  border-radius: var(--r-pill);
+  background: rgba(26, 16, 10, 0.65);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ───────────────────────────── Espresso Pebble-Leather Stage & Inspector ───────────────────────────── */
+
+.stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--deck-w);
+  min-height: 0;
+  background-image:
+    var(--leather-pebble),
+    radial-gradient(85% 75% at 45% 40%, rgba(92, 62, 42, 0.18) 0%, rgba(18, 12, 9, 0.92) 100%);
+}
+
+.viewfinder {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Brushed Champagne-Metal Bezel framing the recessed Optical Glass Viewfinder */
+.vf-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-lg);
+  background: #080706;
+  overflow: hidden;
+  border: 1.5px solid rgba(235, 210, 178, 0.22);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.7),
+    0 0 0 5px rgba(14, 9, 6, 0.78),
+    0 0 0 6px rgba(242, 214, 178, 0.1),
+    inset 0 1px 0 rgba(255, 240, 220, 0.14);
+  cursor: crosshair;
+}
+
+.viewfinder-canvas { display: block; width: 100%; height: 100%; }
+
+.vf-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+
+/* Pebble-Leather Wrapped Side Inspector with Soft Recessed Stitch Border */
+.control-deck {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background-image:
+    var(--leather-pebble),
+    linear-gradient(180deg, #271d17 0%, #1c1410 100%);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: inset 1px 0 0 rgba(255, 232, 200, 0.07);
+  z-index: 15;
+}
+
+/* ───────────────────────────── Toast Notification Rail ───────────────────────────── */
+
+.toast-rail {
+  position: fixed;
+  top: calc(var(--top-h) + 18px);
+  left: calc((100% - var(--deck-w)) / 2);
+  transform: translateX(-50%);
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(440px, 88vw);
+}
+
+.toast {
+  padding: 8px 16px;
+  background: rgba(34, 24, 18, 0.94);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  animation: toast-rise 180ms var(--ease) both;
+}
+
+.toast--warn { border-color: var(--accent-border); color: var(--accent); }
+.toast--error { border-color: rgba(226, 74, 64, 0.5); color: #ffa099; }
+.toast--out { opacity: 0; transform: translateY(-6px); transition: opacity 220ms ease, transform 220ms ease; }
+
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes toast-rise {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 980px) {
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .toast-rail { left: 50%; }
+  .deck-toggle-btn { display: inline-flex; }
+  .control-deck {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(338px, 90vw);
+    transform: translateX(100%);
+    transition: transform 240ms var(--ease);
+    box-shadow: -22px 0 56px rgba(0, 0, 0, 0.78);
+  }
+  .control-deck.is-open { transform: translateX(0); }
+  .status-pill__hide-md { display: none; }
+}
+
+@media (max-width: 680px) {
+  .hud-top { padding: 0 12px; gap: 8px; grid-template-columns: auto 1fr auto; }
+  .brand-name { display: none; }
+  .core-btn { padding: 0 10px; font-size: 11.5px; }
+  .status-pill { display: none; }
+  .viewfinder { padding: 10px; }
+}

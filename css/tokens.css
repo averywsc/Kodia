@@ -1,0 +1,94 @@
+/* ==========================================================================
+   KODIA — Authentic 3D-Embossed Saddle & Espresso Leather Camera Tokens
+   Two-tone cognac leather top cap · Espresso vulcanite leather wrap · Brushed brass
+   ========================================================================== */
+
+:root {
+  /* Deep espresso & warm cognac camera leather surfaces */
+  --bg-canvas: #120d0a;
+  --bg-body: #1b130f;
+  --bg-panel: #221813;
+  --bg-surface: #2d211a;
+  --bg-surface-hover: #382920;
+  --bg-inset: #150f0c;
+
+  /* True 3D-lit pebble-grain camera leather texture (feTurbulence + feDiffuseLighting) */
+  --leather-pebble: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.145' numOctaves='4' seed='7' stitchTiles='stitch' result='t'/%3E%3CfeDiffuseLighting in='t' surfaceScale='2.8' lighting-color='%23ffedd6' result='d'%3E%3CfeDistantLight azimuth='135' elevation='55'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23l)' opacity='0.19'/%3E%3C/svg%3E");
+
+  /* Fine micro-pore sheen for top cognac saddle leather */
+  --leather-cognac: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.18' numOctaves='4' seed='13' stitchTiles='stitch' result='t'/%3E%3CfeDiffuseLighting in='t' surfaceScale='2.2' lighting-color='%23ffe6c2' result='d'%3E%3CfeDistantLight azimuth='135' elevation='58'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23c)' opacity='0.22'/%3E%3C/svg%3E");
+
+  /* Warm brushed champagne-silver & stitched thread seams */
+  --border: rgba(247, 224, 194, 0.10);
+  --border-strong: rgba(247, 224, 194, 0.20);
+  --stitch-thread: repeating-linear-gradient(90deg, rgba(235, 198, 152, 0.48) 0 6px, transparent 6px 11px);
+
+  /* Soft parchment ivory typography */
+  --text: #faf4eb;
+  --text-secondary: #c4b5a7;
+  --text-muted: #8e7e70;
+
+  /* Warm brushed brass / caramel accent */
+  --accent: #e5a553;
+  --accent-soft: rgba(229, 165, 83, 0.16);
+  --accent-border: rgba(229, 165, 83, 0.52);
+
+  /* Classic heritage 4-stripe vintage camera ribbon */
+  --stripe-red: #d45147;
+  --stripe-amber: #e2a246;
+  --stripe-green: #69b279;
+  --stripe-blue: #4f9eb5;
+
+  /* Quiet functional accents */
+  --rec: #e24a40;
+  --rec-soft: rgba(226, 74, 64, 0.18);
+  --cool: #76c8d4;
+  --cool-soft: rgba(118, 200, 212, 0.16);
+  --ok: #7fcb8a;
+
+  /* Clean typography */
+  --font-sans: 'Plus Jakarta Sans', 'Segoe UI Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'SF Mono', ui-monospace, monospace;
+
+  --r-sm: 9px;
+  --r-md: 13px;
+  --r-lg: 18px;
+  --r-pill: 999px;
+
+  --top-h: 62px;
+  --bot-h: 90px;
+  --deck-w: 324px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-body);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+button, input, select { font-family: inherit; color: inherit; }
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(247, 224, 194, 0.16); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(247, 224, 194, 0.28); }
