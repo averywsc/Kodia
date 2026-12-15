@@ -363,7 +363,7 @@ export class Developer {
         graph.setExternal('source', srcTex, first.width, first.height);
 
         const execFrame = (videoEl, srcW, srcH, filmFrame, leaderFrame) => {
-          gpu.uploadSource(srcTex, videoEl, { srgb: true });
+          const up = gpu.uploadSource(srcTex, videoEl, { srgb: true });
           graph.setExternal('source', srcTex, srcW, srcH);
           const ctx = {
             time: filmFrame / fps,
@@ -373,7 +373,7 @@ export class Developer {
             grainSeed: filmFrame + 1,
             leaderFrame,
             state,
-            source: { texture: srcTex, width: srcW, height: srcH, linear: false, flipY: true, mirror: !!params.camera?.mirror, kind: 'video' },
+            source: { texture: srcTex, width: srcW, height: srcH, linear: false, needsSrgbDecode: !!up?.needsSrgbDecode, flipY: true, mirror: !!params.camera?.mirror, kind: 'video' },
             fresh: true,
             mode: 'develop',
             live: false,
@@ -495,9 +495,9 @@ export class Developer {
           }
           videoBlob = muxer.finalize();
         } else {
-          // Universal MediaRecorder fallback for engines without WebCodecs VideoEncoder
+          // Universal MediaRecorder fallback for engines without WebCodecs VideoEncoder (including iOS Safari MP4)
           const stream = canvas.captureStream(fps);
-          const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
+          const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) =>
             MediaRecorder.isTypeSupported?.(m)
           );
           const chunks = [];
@@ -506,7 +506,7 @@ export class Developer {
             if (e.data?.size) chunks.push(e.data);
           };
           const stopped = new Promise((res) => {
-            rec.onstop = () => res(new Blob(chunks, { type: mime || 'video/webm' }));
+            rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' }));
           });
           rec.start();
           const frameMs = 1000 / fps;
@@ -518,7 +518,8 @@ export class Developer {
         }
 
         onProgress?.(0.94);
-        const devKey = `dev/${item.id}.webm`;
+        const outExt = /mp4/i.test(videoBlob?.type || '') ? 'mp4' : 'webm';
+        const devKey = `dev/${item.id}.${outExt}`;
         await storage.putBlob(devKey, videoBlob);
 
         const blobs = { ...item.blobs, developed: devKey };

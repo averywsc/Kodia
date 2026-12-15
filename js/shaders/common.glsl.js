@@ -84,6 +84,14 @@ vec3 linearToSrgb(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), x));
 }
 
+// Exact sRGB EOTF (sRGB -> linear, used as mobile WebKit video fallback)
+vec3 srgbToLinear(vec3 c) {
+  vec3 x = clamp(c, 0.0, 1.0);
+  vec3 lo = x / 12.92;
+  vec3 hi = pow((x + 0.055) / 1.055, vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), x));
+}
+
 // Soft highlight roll-off display transform (preserves midtones 1:1 up to 0.72, gently compresses
 // RGBA16F highlight headroom > 1.0 into [0, 1] without hue shifts).
 vec3 displayToneMap(vec3 c) {

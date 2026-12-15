@@ -7,6 +7,7 @@
 import { CARTRIDGE, EXPOSURE, formatFootage } from './Presets.js';
 
 export function createInitialState() {
+  const isMobile = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
   return {
     app: {
       mode: 'capture', // 'capture' | 'lighttable'
@@ -23,7 +24,7 @@ export function createInitialState() {
       proMode: false,
       deferred: false, // deferred post-process: lightweight preview while recording, bake at develop
       fastDevelop: false,
-      maxPreviewEdge: 1440,
+      maxPreviewEdge: isMobile ? 1080 : 1440,
       maxDPR: 2,
       haptics: true,
       panel: null, // open control-deck panel id

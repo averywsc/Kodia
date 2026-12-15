@@ -3,7 +3,7 @@
  * Network-first with offline cache fallback so updates load cleanly while remaining 100% offline-capable.
  */
 
-const CACHE_NAME = 'kodia-v1';
+const CACHE_NAME = 'kodia-v2';
 
 const SHELL_ASSETS = [
   './',

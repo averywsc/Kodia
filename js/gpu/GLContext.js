@@ -24,7 +24,6 @@ export class GLContext {
       premultipliedAlpha: false,
       preserveDrawingBuffer: false,
       powerPreference: 'high-performance',
-      desynchronized: true,
       ...attributes,
     };
     this.lost = false;
@@ -113,11 +112,16 @@ export class GLContext {
       floatBlend: !!this.ext.floatBlend,
       hdr16: false,
       hdr32: false,
+      r16f: false,
+      rg16f: false,
       hdr: false,
       hdrFormat: 'rgba8',
+      videoSrgb: true,
     };
     this.caps.hdr16 = this.#probeRenderable('rgba16f');
     this.caps.hdr32 = this.#probeRenderable('rgba32f');
+    this.caps.r16f = this.caps.hdr16 && this.#probeRenderable('r16f');
+    this.caps.rg16f = this.caps.hdr16 && this.#probeRenderable('rg16f');
     this.caps.hdrFormat = this.caps.hdr16 ? 'rgba16f' : this.caps.hdr32 ? 'rgba32f' : 'rgba8';
     this.caps.hdr = this.caps.hdrFormat !== 'rgba8';
 
@@ -167,8 +171,9 @@ export class GLContext {
       case 'rgba32f':
         return this.caps.hdr32 ? 'rgba32f' : this.caps.hdr16 ? 'rgba16f' : 'rgba8';
       case 'r16f':
+        return this.caps.r16f ? 'r16f' : this.caps.hdr16 ? 'rgba16f' : 'rgba8';
       case 'rg16f':
-        return this.caps.hdr16 ? format : 'rgba8';
+        return this.caps.rg16f ? 'rg16f' : this.caps.hdr16 ? 'rgba16f' : 'rgba8';
       case 'srgb8':
         return 'srgb8';
       default:
@@ -227,7 +232,8 @@ export class GLContext {
     let height = 0;
     let raw = false;
 
-    if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
+    const isVideo = typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement;
+    if (isVideo) {
       width = source.videoWidth;
       height = source.videoHeight;
     } else if (typeof VideoFrame !== 'undefined' && source instanceof VideoFrame) {
@@ -251,6 +257,8 @@ export class GLContext {
     let internal;
     let format;
     let type;
+    let needsSrgbDecode = false;
+    const useSrgb = srgb && (!isVideo || this.caps.videoSrgb);
     if (raw) {
       const ch = source.channels ?? 4;
       const half = source.data instanceof Uint16Array;
@@ -259,25 +267,35 @@ export class GLContext {
       type = half ? gl.HALF_FLOAT : gl.FLOAT;
       key = `raw${ch}${half ? 'h' : 'f'}`;
     } else {
-      const f = this.formats[srgb ? 'srgb8' : 'rgba8'];
+      const f = this.formats[useSrgb ? 'srgb8' : 'rgba8'];
       internal = f.internal;
       format = f.format;
       type = f.type;
-      key = srgb ? 'srgb8' : 'rgba8';
+      key = useSrgb ? 'srgb8' : 'rgba8';
+      needsSrgbDecode = srgb && !useSrgb;
     }
 
     const meta = this.texMeta.get(texture);
-    const reuse = meta && meta.width === width && meta.height === height && meta.key === key;
+    // Avoid texSubImage2D on HTMLVideoElement (known iOS Safari WebKit glitch with live camera frames)
+    const reuse = !isVideo && meta && meta.width === width && meta.height === height && meta.key === key;
     if (raw) {
       if (reuse) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, type, source.data);
       else gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, source.data);
     } else if (reuse) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, format, type, source);
     } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, internal, format, type, source);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, source);
+      // Mobile WebKit fallback: if SRGB8_ALPHA8 video upload fails, fall back cleanly to RGBA8 + shader sRGB decode
+      if (isVideo && useSrgb && gl.getError() !== gl.NO_ERROR) {
+        this.caps.videoSrgb = false;
+        const f8 = this.formats.rgba8;
+        gl.texImage2D(gl.TEXTURE_2D, 0, f8.internal, f8.format, f8.type, source);
+        key = 'rgba8';
+        needsSrgbDecode = true;
+      }
     }
     if (!reuse) this.texMeta.set(texture, { width, height, key, format: key });
-    return { width, height };
+    return { width, height, needsSrgbDecode };
   }
 
   /** Match the drawing buffer to CSS size × DPR (capped). Returns true when resized. */

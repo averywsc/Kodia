@@ -168,6 +168,7 @@ export function mountFirmwareOSD(studio, overlayEl) {
     'Close'
   );
   const videoBar = h('div', { class: 'vf-video-bar', hidden: true }, vidName, vidPlayBtn, vidExitBtn);
+  videoBar.addEventListener('pointerdown', (e) => e.stopPropagation());
 
   const flashEl = h('div', { class: 'vf-shutter-flash' });
   const dropEl = h('div', { class: 'vf-dropzone' }, 'Drop photo, RAW DNG, or video to load');
@@ -184,6 +185,7 @@ export function mountFirmwareOSD(studio, overlayEl) {
     reticle.classList.add('is-visible');
     reticle.classList.toggle('is-locked', locked);
     reticle.classList.toggle('is-ev-drag', evDrag);
+    reticle.classList.toggle('is-flip-ruler', cssX > (overlayEl.clientWidth || 320) - 96);
     updateEVRuler();
     if (!locked && !persist) {
       hideReticleTimer = setTimeout(() => reticle.classList.remove('is-visible'), 1900);

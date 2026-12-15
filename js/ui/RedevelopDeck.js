@@ -139,6 +139,7 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
         width: srcMeta.width,
         height: srcMeta.height,
         linear: srcMeta.linear,
+        needsSrgbDecode: !!srcMeta.needsSrgbDecode,
         flipY: true,
         mirror: !!working.camera?.mirror,
         kind: 'image',
@@ -568,8 +569,8 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
         const fs = await FrameSource.open(rawBlob, { knownDuration: item.duration || 1 });
         const vid = await fs.frameAt(Math.min(0.25, fs.duration * 0.25));
         srcTex = gpu.createTexture({ width: 1, height: 1, format: 'srgb8', filter: 'linear', renderable: false });
-        gpu.uploadSource(srcTex, vid, { srgb: true });
-        srcMeta = { width: fs.width, height: fs.height, linear: false };
+        const up = gpu.uploadSource(srcTex, vid, { srgb: true });
+        srcMeta = { width: fs.width, height: fs.height, linear: false, needsSrgbDecode: !!up?.needsSrgbDecode };
         fs.dispose();
       } else if (item.rawIsDNG || /\.dng$/i.test(item.blobs.raw)) {
         const raw = decodeDNG(await rawBlob.arrayBuffer(), { maxEdge: 2048 });

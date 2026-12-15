@@ -478,7 +478,8 @@ export class CaptureController {
 
       // Core C (Vidicon Tube) or Signal Matrix video capture -> straight into Darkroom Queue
       const id = uid('vid');
-      const rawKey = `raw/${id}.webm`;
+      const vidExt = /mp4/i.test(videoBlob.type) ? 'mp4' : 'webm';
+      const rawKey = `raw/${id}.${vidExt}`;
       await storage.putBlob(rawKey, videoBlob);
       const params = developParamsFor(state, mode);
       const title =

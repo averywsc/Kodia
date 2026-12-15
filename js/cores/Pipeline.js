@@ -30,26 +30,27 @@ export function activeModules(state) {
  * editing the Signal Matrix chain, changing Super 8 framing, or entering/exiting lite mode).
  * Tuning sliders, stocks, tube aging, WB, and negative/positive preview update live via uniforms.
  */
-function filmAspectNumber(aspectStr) {
+function filmAspectNumber(aspectStr, portrait = false) {
   if (aspectStr === '1:1') return 1;
-  if (aspectStr === '4:3') return 4 / 3;
+  if (aspectStr === '4:3') return portrait ? 3 / 4 : 4 / 3;
   if (aspectStr === '2.39:1') return 2.39;
-  return 3 / 2;
+  return portrait ? 2 / 3 : 3 / 2;
 }
 
-export function pipelineSignature(state, { mode = 'live', lite = false } = {}) {
+export function pipelineSignature(state, { mode = 'live', lite = false, portrait = false } = {}) {
   const mods = activeModules(state);
   const s8Framing = mods.includes('super8') ? state.super8.framing : '';
   const fAspect = mods.includes('film35') ? (state.film.aspect || '3:2') : '';
-  return `${mode}|${lite ? 1 : 0}|${state.app.core}|${mods.join('>')}|${s8Framing}|${fAspect}`;
+  return `${mode}|${lite ? 1 : 0}|${state.app.core}|${mods.join('>')}|${s8Framing}|${fAspect}|${portrait ? 'P' : 'L'}`;
 }
 
 function targetInputAspect(mods, state, source) {
+  const portrait = !!(source && source.height > source.width);
   // Imported stills in pure 35mm mode preserve their native aspect ratio unless cropped explicitly
   if (mods.length === 1 && mods[0] === 'film35' && source?.kind === 'image' && (state.film.aspect || '3:2') === '3:2') return 0;
   if (mods[0] === 'super8' || mods.includes('super8')) return 4 / 3;
   if (mods[0] === 'vidicon') return 4 / 3;
-  return filmAspectNumber(state.film.aspect);
+  return filmAspectNumber(state.film.aspect, portrait);
 }
 
 export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}) {
@@ -118,6 +119,7 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
         u_flipY: ctx.source.flipY ? 1 : 0,
         u_mirror: ctx.source.mirror ? 1 : 0,
         u_sourceLinear: ctx.source.linear ? 1 : 0,
+        u_decodeSrgb: ctx.source.needsSrgbDecode ? 1 : 0,
         u_digitalZoom: applyCameraCrop ? (cam.digitalZoom ?? 1) : 1,
         u_targetAspect: targetInputAspect(mods, ctx.state, ctx.source),
         u_baseEV: baseEV,
@@ -181,7 +183,8 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
         if (ctx.source?.kind === 'image' && (ctx.state.film.aspect || '3:2') === '3:2') {
           return ctx.source.width / Math.max(ctx.source.height, 1);
         }
-        return filmAspectNumber(ctx.state.film.aspect);
+        const portrait = !!(ctx.source && ctx.source.height > ctx.source.width);
+        return filmAspectNumber(ctx.state.film.aspect, portrait);
       }
       return aspect ?? 4 / 3;
     },

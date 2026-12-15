@@ -186,6 +186,7 @@ export class Studio {
       width: PATTERN_SIZE[0],
       height: PATTERN_SIZE[1],
       linear: true,
+      needsSrgbDecode: false,
       flipY: false,
       mirror: false,
       serial: -1,
@@ -361,7 +362,7 @@ export class Studio {
 
   #setSource(props) {
     if (this.source.kind === 'video' && props.kind !== 'video') this.source.media?.pause?.();
-    Object.assign(this.source, { serial: -1, dirty: false, media: null }, props);
+    Object.assign(this.source, { serial: -1, dirty: false, media: null, needsSrgbDecode: false }, props);
     this.store.set('app.source', this.source.kind);
     this.forceExecute = true;
     this.cadence.reset();
@@ -437,6 +438,7 @@ export class Studio {
         src.serial = serial;
         src.width = dims.width;
         src.height = dims.height;
+        src.needsSrgbDecode = !!dims.needsSrgbDecode;
         src.time = this.camera.frameMeta?.mediaTime ?? t;
         return true;
       }
@@ -450,6 +452,7 @@ export class Studio {
         src.serial = serial;
         src.width = dims.width;
         src.height = dims.height;
+        src.needsSrgbDecode = !!dims.needsSrgbDecode;
         src.time = media.video.currentTime;
         return true;
       }
@@ -487,7 +490,8 @@ export class Studio {
 
   #ensurePipeline(state) {
     const lite = !!(state.app.deferred && state.capture.recording);
-    const opts = { mode: 'live', lite, caps: this.gpu.caps };
+    const portrait = this.source.height > this.source.width;
+    const opts = { mode: 'live', lite, caps: this.gpu.caps, portrait };
     const sig = pipelineSignature(state, opts);
     if (sig === this.pipelineSig && this.pipeline) return false;
     this.graph.reset();
@@ -571,8 +575,8 @@ export class Studio {
     this.gpu.resizeCanvasToDisplay(this.store.get('app.maxDPR'));
 
     const state = this.store.state;
-    this.#ensurePipeline(state);
     const fresh = this.#updateSource(t);
+    this.#ensurePipeline(state);
 
     const [pw, ph] = this.#processingSize(state);
     if (pw !== this.graph.width || ph !== this.graph.height) {

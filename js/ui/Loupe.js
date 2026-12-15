@@ -35,7 +35,7 @@ export function mountLoupeHUD(studio, overlayEl) {
   const hud = h(
     'div',
     { class: 'vf-loupe-hud', hidden: true },
-    h('span', { class: 'vf-loupe-hud__tag' }, 'Loupe'),
+    h('span', { class: 'vf-loupe-hud__tag vf-loupe-hud__lead' }, 'Loupe'),
     ...zooms.map((z) => {
       const btn = h(
         'button',

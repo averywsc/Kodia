@@ -1,9 +1,14 @@
 /**
- * AANALOG STUDIO — Clean Bottom Camera Control Bar (#hud-bottom)
+ * KODIA — Adaptive Bottom Camera Control Dock (#hud-bottom)
  *
- *  - Left:   Source pill (Camera · Scene · Import, plus Flip when camera is active)
- *  - Center: Smooth zoom pill (W 1.0× T) · Clean Leica/Halide Shutter · Snap (video modes)
- *  - Right:  Quiet pill toggles (Negative · BLC · Loupe · Darkroom)
+ *  Desktop (> 900px):
+ *   - Left:   Source pill (Camera · Scene · Import, plus Flip when camera is active)
+ *   - Center: Smooth zoom pill (− 1.0× +) · Iconic Brass-Ring Shutter · Snap (cine modes)
+ *   - Right:  Quiet pill toggles (Negative · BLC · Compare · Loupe · Darkroom)
+ *
+ *  Mobile / Tablet (<= 900px):
+ *   - Row 1: Smooth scrollable utility pill strip (Camera · Scene · Import · Flip · Neg · BLC · Compare · Loupe · Snap)
+ *   - Row 2: Native 3-column camera grip (Zoom left · Dead-center 60px Shutter · Darkroom right)
  */
 import { activeModules } from '../cores/Pipeline.js';
 import { h } from './dom.js';
@@ -30,7 +35,7 @@ export function mountTransportBar(studio, container) {
     return { btn, labelEl };
   };
 
-  // ── Left: Source Switcher ──
+  // ── Source Switcher ──
   const camKey = makeKey('Camera', {
     title: 'Use live camera',
     onClick: async () => {
@@ -70,14 +75,9 @@ export function mountTransportBar(studio, container) {
     onClick: () => camera.switchFacing().catch((err) => studio.toast(err.userMessage ?? err.message, 'warn')),
   });
 
-  const leftBank = h(
-    'div',
-    { class: 'transport-left' },
-    h('div', { class: 'source-cluster' }, camKey.btn, sceneKey.btn, importKey.btn),
-    flipKey.btn
-  );
+  const sourceCluster = h('div', { class: 'source-cluster' }, camKey.btn, sceneKey.btn, importKey.btn);
 
-  // ── Center: Zoom Pill · Iconic Shutter · Still Snap ──
+  // ── Zoom Pill · Iconic Shutter · Still Snap ──
   const zoomValEl = h('span', { class: 'zoom-rocker__val' }, '1.0×');
   const bindRocker = (btn, dir) => {
     const start = (e) => {
@@ -118,9 +118,7 @@ export function mountTransportBar(studio, container) {
     onClick: () => studio.capture.captureStill(),
   });
 
-  const centerBank = h('div', { class: 'transport-center' }, zoomRocker, shutterBtn, snapKey.btn);
-
-  // ── Right: Quick Toggles & Darkroom ──
+  // ── Quick Toggles & Darkroom ──
   const negKey = makeKey('Negative', {
     extraClass: 'hw-key--cyan',
     title: 'Toggle live negative preview (N)',
@@ -195,9 +193,38 @@ export function mountTransportBar(studio, container) {
   });
   refreshLastThumb();
 
-  const rightBank = h('div', { class: 'transport-right' }, negKey.btn, blcKey.btn, compareKey.btn, loupeKey.btn, darkroomBtn);
+  // ── Adaptive Desktop 1-Row vs Mobile 2-Row Camera Grip ──
+  const leftBank = h('div', { class: 'transport-left' });
+  const centerBank = h('div', { class: 'transport-center' });
+  const rightBank = h('div', { class: 'transport-right' });
 
-  container.append(leftBank, centerBank, rightBank);
+  const mobileStrip = h('div', { class: 'transport-strip' });
+  const mobileMainLeft = h('div', { class: 'transport-main__left' });
+  const mobileMainCenter = h('div', { class: 'transport-main__center' });
+  const mobileMainRight = h('div', { class: 'transport-main__right' });
+  const mobileMain = h('div', { class: 'transport-main' }, mobileMainLeft, mobileMainCenter, mobileMainRight);
+
+  const mq = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 900px)') : { matches: false };
+
+  function syncDockLayout() {
+    if (mq.matches) {
+      container.classList.add('is-mobile-dock');
+      mobileStrip.replaceChildren(sourceCluster, flipKey.btn, negKey.btn, blcKey.btn, compareKey.btn, loupeKey.btn, snapKey.btn);
+      mobileMainLeft.replaceChildren(zoomRocker);
+      mobileMainCenter.replaceChildren(shutterBtn);
+      mobileMainRight.replaceChildren(darkroomBtn);
+      container.replaceChildren(mobileStrip, mobileMain);
+    } else {
+      container.classList.remove('is-mobile-dock');
+      leftBank.replaceChildren(sourceCluster, flipKey.btn);
+      centerBank.replaceChildren(zoomRocker, shutterBtn, snapKey.btn);
+      rightBank.replaceChildren(negKey.btn, blcKey.btn, compareKey.btn, loupeKey.btn, darkroomBtn);
+      container.replaceChildren(leftBank, centerBank, rightBank);
+    }
+  }
+
+  mq.addEventListener?.('change', syncDockLayout);
+  syncDockLayout();
 
   const render = () => {
     const s = store.state;

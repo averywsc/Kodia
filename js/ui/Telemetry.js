@@ -113,4 +113,11 @@ export function mountTelemetry(studio, container, { onToggleDeck }) {
     render
   );
   render();
+
+  return {
+    setDeckOpen: (open) => {
+      deckBtn.classList.toggle('is-active', !!open);
+      deckBtn.setAttribute('aria-expanded', String(!!open));
+    },
+  };
 }

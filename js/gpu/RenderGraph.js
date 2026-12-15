@@ -459,7 +459,13 @@ export class RenderGraph {
     const pp = this.pool.persistent(name, width, height, format);
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, pp.read.texture);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data);
+    if (pp.format === 'rgba8') {
+      const u8 = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) u8[i] = Math.max(0, Math.min(255, Math.round(data[i] * 255)));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
     pp.fresh = false;
     return pp;

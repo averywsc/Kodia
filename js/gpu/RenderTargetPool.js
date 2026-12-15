@@ -111,10 +111,11 @@ export class PingPong {
 }
 
 export class RenderTargetPool {
-  constructor(gpu, { budgetBytes = 768 * 1024 * 1024, maxIdleFrames = 180 } = {}) {
+  constructor(gpu, { budgetBytes = null, maxIdleFrames = null } = {}) {
+    const isMobile = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
     this.gpu = gpu;
-    this.budgetBytes = budgetBytes;
-    this.maxIdleFrames = maxIdleFrames;
+    this.budgetBytes = budgetBytes ?? (isMobile ? 192 : 768) * 1024 * 1024;
+    this.maxIdleFrames = maxIdleFrames ?? (isMobile ? 90 : 180);
     this.free = new Map();
     this.live = new Set();
     this.persist = new Map();

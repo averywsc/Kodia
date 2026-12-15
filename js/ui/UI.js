@@ -25,13 +25,27 @@ export function mountUI(studio) {
   const toastRail = document.getElementById('toast-rail');
   const importInput = document.getElementById('import-input');
 
-  const toggleDeck = () => deckEl.classList.toggle('is-open');
+  const stageEl = document.getElementById('stage');
+  const backdropEl = h('div', {
+    class: 'deck-backdrop',
+    'aria-hidden': 'true',
+    onClick: () => setDeckOpen(false),
+  });
+  stageEl?.insertBefore(backdropEl, deckEl);
 
-  mountTelemetry(studio, hudTop, { onToggleDeck: toggleDeck });
+  let telemetryApi = null;
+  const setDeckOpen = (open) => {
+    deckEl.classList.toggle('is-open', open);
+    backdropEl.classList.toggle('is-open', open);
+    telemetryApi?.setDeckOpen?.(open);
+  };
+  const toggleDeck = () => setDeckOpen(!deckEl.classList.contains('is-open'));
+
+  telemetryApi = mountTelemetry(studio, hudTop, { onToggleDeck: toggleDeck });
   const osd = mountFirmwareOSD(studio, overlayEl);
   const loupe = mountLoupeHUD(studio, overlayEl);
   mountViewfinder(studio, vfEl, { osd, loupe });
-  mountControlDeck(studio, deckEl);
+  mountControlDeck(studio, deckEl, { onClose: () => setDeckOpen(false) });
   mountTransportBar(studio, hudBottom);
 
   let lightTableApi = null;
@@ -72,7 +86,7 @@ export function mountUI(studio) {
       } else if (studio.store.get('app.mode') === 'lighttable') {
         studio.setMode('capture');
       } else if (deckEl.classList.contains('is-open')) {
-        deckEl.classList.remove('is-open');
+        setDeckOpen(false);
       } else if (studio.store.get('loupe.enabled')) {
         studio.store.set('loupe.enabled', false);
       }

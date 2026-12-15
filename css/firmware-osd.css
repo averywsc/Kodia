@@ -224,6 +224,11 @@
 .vf-reticle.is-ev-drag .vf-ev-ruler,
 .vf-reticle.is-locked .vf-ev-ruler { opacity: 1; }
 
+.vf-reticle.is-flip-ruler .vf-ev-ruler {
+  left: auto;
+  right: calc(100% + 12px);
+}
+
 .vf-ev-ruler__track {
   position: relative;
   width: 2px;
@@ -383,3 +388,36 @@
 }
 
 .viewfinder.is-dragover .vf-dropzone { opacity: 1; }
+
+@media (max-width: 680px) {
+  .vf-optics { inset: 12px; }
+  .vf-top-osd { top: 10px; left: 10px; right: 10px; flex-wrap: wrap; }
+  .vf-flags { flex-wrap: wrap; }
+  .vf-pill { padding: 3px 8px; font-size: 10.5px; }
+  .vf-histogram {
+    left: 10px;
+    bottom: 10px;
+    width: 108px;
+    height: 42px;
+    padding: 4px 6px;
+  }
+  .vf-compare-labels { bottom: 10px; gap: 14px; }
+  .vf-loupe-hud {
+    bottom: 10px;
+    max-width: calc(100% - 16px);
+    gap: 4px;
+    padding: 5px 8px;
+  }
+  .vf-loupe-hud__lead { display: none; }
+  .vf-loupe-hud__btn { padding: 4px 6px; font-size: 10.5px; }
+  .vf-loupe-hud__tag { font-size: 10px; }
+  .vf-loupe-hud__wiper { width: 64px; }
+  .vf-video-bar {
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    max-width: calc(100% - 20px);
+    justify-content: space-between;
+  }
+  .vf-video-bar__name { max-width: 140px; }
+}

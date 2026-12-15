@@ -142,7 +142,7 @@ export function appendEmulsionPasses(
     inputs: { u_image: inputName, u_halo: haloOut },
     size: { of: inputName },
     format: 'rgba16f',
-    uniforms: (ctx) => {
+    uniforms: (ctx, g) => {
       const stock = getStock(ctx.state);
       const p = getParams(ctx.state);
       mat3ToGL(calibratedCast(stock, p), scratch.castMat);
@@ -167,8 +167,14 @@ export function appendEmulsionPasses(
       scratch.print1[2] = p.scanExposure ?? 0;
       scratch.print1[3] = 0;
 
-      scratch.frameMM[0] = stock.frameMM[0];
-      scratch.frameMM[1] = stock.frameMM[1];
+      const [inW, inH] = g.sizeOf(inputName);
+      if (is35mm && inH > inW) {
+        scratch.frameMM[0] = stock.frameMM[1];
+        scratch.frameMM[1] = stock.frameMM[0];
+      } else {
+        scratch.frameMM[0] = stock.frameMM[0];
+        scratch.frameMM[1] = stock.frameMM[1];
+      }
 
       const spec = stock.spectral ?? [0.28, 0.54, 0.18];
       const filt = stock.filter ?? [1, 1, 1];

@@ -85,7 +85,8 @@ export class CartridgeManager {
   async appendClip({ videoBlob, audioBlob = null, frames, duration, captureFps, slowmo, width, height }) {
     if (!this.active) await this.init();
     const clipId = uid('clp');
-    const videoKey = `clips/${clipId}.webm`;
+    const vidExt = /mp4/i.test(videoBlob?.type || '') ? 'mp4' : 'webm';
+    const videoKey = `clips/${clipId}.${vidExt}`;
     await this.studio.storage.putBlob(videoKey, videoBlob);
 
     let audioKey = null;

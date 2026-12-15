@@ -24,6 +24,7 @@ uniform vec2 u_resolution;
 uniform float u_flipY;
 uniform float u_mirror;
 uniform float u_sourceLinear; // 1 = linear float HDR (RAW / cinema scene), 0 = sRGB8 hardware-decoded
+uniform float u_decodeSrgb;   // 1 = mobile WebKit RGBA8 fallback requiring shader sRGB->linear decode
 uniform float u_digitalZoom;
 uniform float u_targetAspect; // <= 0 keeps source aspect, > 0 center-crops to target aspect
 
@@ -75,6 +76,10 @@ void main() {
   if (u_flipY > 0.5) uv.y = 1.0 - uv.y;
 
   vec3 lin = max(texture(u_source, clamp(uv, 0.0, 1.0)).rgb, vec3(0.0));
+
+  if (u_decodeSrgb > 0.5) {
+    lin = srgbToLinear(lin);
+  }
 
   if (u_sourceLinear < 0.5) {
     lin = reconstructHeadroom(lin, u_sdrHeadroom);

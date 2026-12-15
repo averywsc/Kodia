@@ -87,16 +87,31 @@ function createSpoolSVG(ratioRemaining) {
   return svg;
 }
 
-export function mountControlDeck(studio, container) {
+export function mountControlDeck(studio, container, { onClose = null } = {}) {
   const { store, audio, camera, cartridges, pool } = studio;
 
   let activeTab = 'look';
   let unsubs = [];
 
+  const mobileTitle = h('span', { class: 'deck-mobile-title' }, '35mm Film');
+  const mobileCloseBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'deck-mobile-close',
+      onClick: () => {
+        audio.playSwitchDetent(0.9);
+        onClose?.();
+      },
+    },
+    'Done'
+  );
+  const mobileHead = h('div', { class: 'deck-mobile-head' }, mobileTitle, mobileCloseBtn);
+
   const tabsBar = h('div', { class: 'fw-tabs', role: 'tablist' });
   const body = h('div', { class: 'deck-body' });
 
-  container.append(h('div', { class: 'deck-tabs-wrap' }, tabsBar), body);
+  container.append(mobileHead, h('div', { class: 'deck-tabs-wrap' }, tabsBar), body);
 
   function cleanupSubs() {
     unsubs.forEach((off) => off());
@@ -831,9 +846,12 @@ export function mountControlDeck(studio, container) {
     ];
   }
 
+  const CORE_TITLES = { film: '35mm Film', super8: 'Super 8', vidicon: 'Vidicon Tube', matrix: 'Signal Matrix' };
+
   function renderDeck() {
     cleanupSubs();
     const core = store.get('app.core');
+    mobileTitle.textContent = CORE_TITLES[core] || 'Controls';
     const tabs = tabsForCore(core);
     if (!tabs.some((t) => t.id === activeTab)) activeTab = tabs[0].id;
     const current = tabs.find((t) => t.id === activeTab) ?? tabs[0];
