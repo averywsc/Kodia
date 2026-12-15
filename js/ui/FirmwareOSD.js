@@ -56,8 +56,29 @@ export function mountFirmwareOSD(studio, overlayEl) {
 
   const tallyText = h('span', null, 'REC 00:00');
   const tallyEl = h('span', { class: 'vf-pill vf-pill--rec', hidden: true }, h('span', { class: 'vf-tally__dot' }), tallyText);
+  const developRollBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'vf-pill vf-pill--action',
+      hidden: true,
+      title: 'Eject & develop recorded Super 8 clips into Darkroom',
+      onClick: async (e) => {
+        e.stopPropagation();
+        studio.audio.unlock();
+        studio.audio.playSwitchDetent(1.15);
+        const item = await studio.cartridges.ejectAndDevelop();
+        if (item) {
+          await studio.queue.fastDevelopAll(item.id);
+          studio.setMode('lighttable');
+        }
+      },
+    },
+    'Develop Roll'
+  );
+  developRollBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   const flagsEl = h('div', { class: 'vf-flags' });
-  const topOsd = h('div', { class: 'vf-top-osd' }, tallyEl, flagsEl);
+  const topOsd = h('div', { class: 'vf-top-osd' }, h('div', { class: 'vf-flags' }, tallyEl, developRollBtn), flagsEl);
 
   // Live RGB Exposure Histogram Widget
   const histCanvas = h('canvas', { width: '132', height: '46' });
@@ -292,6 +313,11 @@ export function mountFirmwareOSD(studio, overlayEl) {
     optics.style.opacity = core === 'super8' && s.super8.framing !== 'standard' ? '0' : '0.45';
 
     tallyEl.hidden = !rec;
+    const cartClips = s.cartridge?.clips || 0;
+    developRollBtn.hidden = rec || core !== 'super8' || cartClips <= 0;
+    if (!developRollBtn.hidden) {
+      developRollBtn.textContent = `Develop Roll (${cartClips})`;
+    }
     if (rec) {
       const fps = core === 'super8' ? (s.super8.fps || 18) : 30;
       const lf = studio.capture?.leaderFrame ?? -1;
@@ -319,7 +345,7 @@ export function mountFirmwareOSD(studio, overlayEl) {
   });
 
   store.subscribeMany(
-    ['app.core', 'app.view', 'app.source', 'app.grid', 'app.histogram', 'app.compare', 'app.timer', 'app.timerRemaining', 'loupe.enabled', 'camera', 'super8.framing', 'super8.slowmo', 'super8.fps', 'capture'],
+    ['app.core', 'app.view', 'app.source', 'app.grid', 'app.histogram', 'app.compare', 'app.timer', 'app.timerRemaining', 'loupe.enabled', 'camera', 'cartridge', 'super8.framing', 'super8.slowmo', 'super8.fps', 'capture'],
     render
   );
   bus.on('source:changed', render);

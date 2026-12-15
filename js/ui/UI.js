@@ -8,6 +8,7 @@ import { mountTelemetry } from './Telemetry.js';
 import { mountFirmwareOSD } from './FirmwareOSD.js';
 import { mountLoupeHUD } from './Loupe.js';
 import { mountViewfinder } from './Viewfinder.js';
+import { mountStockRail, cycleActiveLook } from './StockRail.js';
 import { mountControlDeck } from './ControlDeck.js';
 import { mountTransportBar } from './TransportBar.js';
 import { mountRedevelopDeck } from './RedevelopDeck.js';
@@ -45,6 +46,7 @@ export function mountUI(studio) {
   const osd = mountFirmwareOSD(studio, overlayEl);
   const loupe = mountLoupeHUD(studio, overlayEl);
   mountViewfinder(studio, vfEl, { osd, loupe });
+  mountStockRail(studio, vfEl);
   mountControlDeck(studio, deckEl, { onClose: () => setDeckOpen(false) });
   mountTransportBar(studio, hudBottom);
 
@@ -138,6 +140,10 @@ export function mountUI(studio) {
       const next = steps.find((s) => s > cur + 0.15) ?? steps[0];
       studio.audio.playSwitchDetent(1.05);
       studio.camera.setLens(next);
+    } else if (e.key === '[') {
+      cycleActiveLook(studio, -1);
+    } else if (e.key === ']') {
+      cycleActiveLook(studio, 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       studio.camera.nudgeEV(1 / 3);

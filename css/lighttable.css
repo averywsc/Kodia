@@ -114,6 +114,55 @@
   gap: 20px;
 }
 
+.lt-cart-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  background: linear-gradient(180deg, rgba(64, 42, 26, 0.85) 0%, rgba(34, 24, 18, 0.92) 100%);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  flex-wrap: wrap;
+}
+
+.lt-cart-banner__img {
+  width: 68px;
+  height: 50px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 232, 200, 0.24);
+  background: #0d0907;
+  flex-shrink: 0;
+}
+
+.lt-cart-banner__info {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lt-cart-banner__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.lt-cart-banner__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lt-cart-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .lt-card {
   display: flex;
   flex-direction: column;

@@ -66,8 +66,18 @@ function dropDevPersistent(pool) {
   }
 }
 
+function browserCanPlayWebM() {
+  try {
+    const v = document.createElement('video');
+    return v.canPlayType('video/webm; codecs="vp8"') !== '' || v.canPlayType('video/webm; codecs="vp9"') !== '';
+  } catch {
+    return false;
+  }
+}
+
 async function pickWebCodecsVideoConfig(width, height, fps) {
-  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  // Only output WebM via WebCodecs when the device natively plays WebM (so iOS Safari gets native MP4!)
+  if (!browserCanPlayWebM() || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
   const candidates = [
     { codec: 'vp09.00.10.08', webm: 'V_VP9' },
     { codec: 'vp8', webm: 'V_VP8' },
@@ -514,18 +524,25 @@ export class Developer {
           }
           videoBlob = muxer.finalize();
         } else {
-          // Universal MediaRecorder fallback for engines without WebCodecs VideoEncoder (including iOS Safari MP4)
+          // Universal MediaRecorder encoder (produces native MP4 on iOS Safari & WebM/MP4 everywhere else)
           const stream = canvas.captureStream(fps);
-          const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) =>
-            MediaRecorder.isTypeSupported?.(m)
-          );
+          const preferMp4 = !browserCanPlayWebM();
+          const candidates = preferMp4
+            ? ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+            : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+          const mime = candidates.find((m) => MediaRecorder.isTypeSupported?.(m));
           const chunks = [];
-          const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
+          let rec;
+          try {
+            rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
+          } catch {
+            rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+          }
           rec.ondataavailable = (e) => {
             if (e.data?.size) chunks.push(e.data);
           };
           const stopped = new Promise((res) => {
-            rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' }));
+            rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || (preferMp4 ? 'video/mp4' : 'video/webm') }));
           });
           rec.start();
           const frameMs = 1000 / fps;

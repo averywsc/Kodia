@@ -82,7 +82,7 @@ export class CartridgeManager {
   }
 
   /** Persist a newly recorded raw clip onto the active cartridge. */
-  async appendClip({ videoBlob, audioBlob = null, frames, duration, captureFps, slowmo, width, height }) {
+  async appendClip({ videoBlob, audioBlob = null, thumbBlob = null, frames, duration, captureFps, slowmo, width, height }) {
     if (!this.active) await this.init();
     const clipId = uid('clp');
     const vidExt = /mp4/i.test(videoBlob?.type || '') ? 'mp4' : 'webm';
@@ -93,6 +93,12 @@ export class CartridgeManager {
     if (audioBlob && audioBlob.size > 0) {
       audioKey = `clips/${clipId}.audio.webm`;
       await this.studio.storage.putBlob(audioKey, audioBlob);
+    }
+
+    let thumbKey = null;
+    if (thumbBlob && thumbBlob.size > 0) {
+      thumbKey = `thumb/${clipId}.jpg`;
+      await this.studio.storage.putBlob(thumbKey, thumbBlob);
     }
 
     const startFrame = this.active.usedFrames;
@@ -106,7 +112,11 @@ export class CartridgeManager {
       slowmo: !!slowmo,
       width: width || 1280,
       height: height || 960,
-      blobs: { video: videoKey, ...(audioKey ? { audio: audioKey } : {}) },
+      blobs: {
+        video: videoKey,
+        ...(audioKey ? { audio: audioKey } : {}),
+        ...(thumbKey ? { thumb: thumbKey } : {}),
+      },
       createdAt: Date.now(),
     };
 
@@ -155,7 +165,10 @@ export class CartridgeManager {
       status: 'queued',
       params,
       clips: cart.clips.map((c) => ({ ...c, blobs: { ...c.blobs } })),
-      blobs: { raw: firstClip.blobs.video },
+      blobs: {
+        raw: firstClip.blobs.video,
+        ...(firstClip.blobs.thumb ? { thumb: firstClip.blobs.thumb } : {}),
+      },
       meta: {
         stock: cart.stock,
         clipCount: cart.clips.length,

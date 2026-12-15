@@ -189,10 +189,18 @@ export function mountTransportBar(studio, container) {
     try {
       const all = await studio.storage.getAll('items');
       const last = all[all.length - 1];
-      const isPending = last?.status === 'queued' || last?.status === 'developing';
-      const key = isPending
-        ? (last?.blobs?.negThumb || last?.blobs?.thumb || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null))
-        : (last?.blobs?.thumb || last?.blobs?.developed || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null));
+      const cartClips = studio.cartridges?.active?.clips || [];
+      const lastClip = cartClips[cartClips.length - 1];
+      const useClip = lastClip && (!last || (lastClip.createdAt ?? 0) >= (last.createdAt ?? 0));
+      let key = null;
+      if (useClip && lastClip.blobs?.thumb) {
+        key = lastClip.blobs.thumb;
+      } else {
+        const isPending = last?.status === 'queued' || last?.status === 'developing';
+        key = isPending
+          ? (last?.blobs?.negThumb || last?.blobs?.thumb || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null))
+          : (last?.blobs?.thumb || last?.blobs?.developed || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null));
+      }
       if (!key) {
         thumbImg.hidden = true;
         return;
@@ -207,9 +215,11 @@ export function mountTransportBar(studio, container) {
     }
   }
   studio.bus.on('capture:still', refreshLastThumb);
+  studio.bus.on('capture:video', refreshLastThumb);
+  studio.bus.on('capture:clip', refreshLastThumb);
   studio.bus.on('queue:ready', refreshLastThumb);
   studio.bus.on('storage:changed', (ev) => {
-    if (ev?.store === 'items') refreshLastThumb();
+    if (ev?.store === 'items' || ev?.store === 'cartridges') refreshLastThumb();
   });
   refreshLastThumb();
 
@@ -272,11 +282,11 @@ export function mountTransportBar(studio, container) {
     loupeKey.btn.classList.toggle('is-active', s.loupe.enabled);
     darkroomBtn.classList.toggle('is-active', s.app.mode === 'lighttable');
 
-    const pending = s.queue.pending;
+    const pending = (s.queue.pending || 0) + (s.cartridge?.clips || 0);
     queueBadge.hidden = pending <= 0;
     queueBadge.textContent = String(pending);
   };
 
-  store.subscribeMany(['app', 'camera', 'capture', 'loupe', 'queue', 'matrix'], render);
+  store.subscribeMany(['app', 'camera', 'capture', 'cartridge', 'loupe', 'queue', 'matrix'], render);
   render();
 }

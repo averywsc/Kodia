@@ -124,7 +124,70 @@ export function mountLightTable(studio, container, { redevelop }) {
     fastBtn.hidden = pendingCount === 0;
 
     clear(body);
-    if (!visible.length) {
+
+    // Show Active Loaded Super 8 Cartridge right at the top of Darkroom whenever clips are recorded!
+    const activeCart = studio.cartridges?.active;
+    const hasCartClips = !!(activeCart && activeCart.clips?.length > 0 && (filter === 'all' || filter === 'super8'));
+    if (hasCartClips) {
+      const clips = activeCart.clips;
+      const totalSec = clips.reduce((acc, c) => acc + (c.duration || 0), 0);
+      const lastClip = clips[clips.length - 1];
+      const cartThumb = h('img', { class: 'lt-cart-banner__img', alt: 'Super 8 clip preview' });
+      if (lastClip?.blobs?.thumb) {
+        storage.blobURL(lastClip.blobs.thumb).then((u) => {
+          if (u && cartThumb.isConnected) cartThumb.src = u;
+        });
+      }
+      const cartBanner = h(
+        'div',
+        { class: 'lt-cart-banner' },
+        lastClip?.blobs?.thumb ? cartThumb : null,
+        h(
+          'div',
+          { class: 'lt-cart-banner__info' },
+          h('div', { class: 'lt-cart-banner__title' }, `Super 8 Roll in Camera · ${clips.length} clip${clips.length === 1 ? '' : 's'}`),
+          h('div', { class: 'lt-cart-banner__sub' }, `${activeCart.stock.toUpperCase()} · ${totalSec.toFixed(1)}s recorded — eject to bake Super 8 film & save`)
+        ),
+        h(
+          'div',
+          { class: 'lt-cart-banner__actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'fw-btn fw-btn--primary',
+              onClick: async () => {
+                audio.playSwitchDetent(1.15);
+                const item = await studio.cartridges.ejectAndDevelop();
+                if (item) {
+                  await queue.fastDevelopAll(item.id);
+                  await loadItems();
+                }
+              },
+            },
+            'Develop Roll Now'
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'fw-btn',
+              onClick: async () => {
+                const key = lastClip?.blobs?.video;
+                const blob = key ? await storage.getBlob(key) : null;
+                if (!blob) return;
+                const ext = key.split('.').pop() || 'mp4';
+                downloadBlob(blob, `kodia-super8-${lastClip.id}.${ext}`);
+              },
+            },
+            'Save Raw Clip'
+          )
+        )
+      );
+      body.appendChild(cartBanner);
+    }
+
+    if (!visible.length && !hasCartClips) {
       body.appendChild(
         h(
           'div',
@@ -133,7 +196,7 @@ export function mountLightTable(studio, container, { redevelop }) {
             'div',
             { class: 'lt-empty__box' },
             h('p', { style: { color: 'var(--text)', fontWeight: '600', fontSize: '15px', margin: '0 0 8px' } }, 'Your Darkroom is empty'),
-            h('p', { style: { margin: '0 0 18px', fontSize: '13px', color: 'var(--text-secondary)' } }, 'Shoot 35mm frames, develop a Super 8 roll, record Vidicon tape, or drop a RAW/photo/video into the camera.'),
+            h('p', { style: { margin: '0 0 18px', fontSize: '13px', color: 'var(--text-secondary)' } }, 'Shoot 35mm frames, record Super 8 or Vidicon video, or drop a RAW/photo/video into the camera.'),
             h(
               'button',
               {
@@ -148,6 +211,7 @@ export function mountLightTable(studio, container, { redevelop }) {
       );
       return;
     }
+    if (!visible.length) return;
 
     const grid = h('div', { class: 'lt-grid' });
     const now = Date.now();
@@ -262,15 +326,18 @@ export function mountLightTable(studio, container, { redevelop }) {
         {
           type: 'button',
           class: 'fw-btn',
-          disabled: !item.blobs?.developed,
+          disabled: !item.blobs?.developed && !item.blobs?.raw,
           onClick: async () => {
-            const blob = await storage.getBlob(item.blobs.developed);
+            const key = item.blobs?.developed || item.blobs?.raw;
+            if (!key) return;
+            const blob = await storage.getBlob(key);
             if (!blob) return;
-            const ext = item.blobs.developed.split('.').pop() || 'png';
-            downloadBlob(blob, `kodia-${item.id}.${ext}`);
+            const ext = key.split('.').pop() || (isReel ? 'mp4' : 'png');
+            const suffix = item.blobs?.developed ? '' : '-raw';
+            await downloadBlob(blob, `kodia-${item.id}${suffix}.${ext}`);
           },
         },
-        'Save'
+        item.blobs?.developed ? 'Save' : 'Save Raw'
       );
 
       const delBtn = h(
@@ -329,8 +396,11 @@ export function mountLightTable(studio, container, { redevelop }) {
   bus.on('queue:ready', () => {
     if (!container.hidden) loadItems();
   });
+  bus.on('cartridge:clip', () => {
+    if (!container.hidden) loadItems();
+  });
   bus.on('storage:changed', (ev) => {
-    if (!container.hidden && ev?.store === 'items') loadItems();
+    if (!container.hidden && (ev?.store === 'items' || ev?.store === 'cartridges')) loadItems();
   });
 
   return { refresh: loadItems };

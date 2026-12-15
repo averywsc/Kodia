@@ -12,35 +12,72 @@ export class FrameSource {
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('muted', '');
     video.preload = 'auto';
-    video.src = url;
-
-    await new Promise((resolve, reject) => {
-      const cleanup = () => {
-        video.removeEventListener('loadeddata', onLoad);
-        video.removeEventListener('error', onErr);
-      };
-      const onLoad = () => {
-        cleanup();
-        resolve();
-      };
-      const onErr = () => {
-        cleanup();
-        URL.revokeObjectURL(url);
-        reject(new Error('Failed to decode video clip for darkroom baking'));
-      };
-      video.addEventListener('loadeddata', onLoad);
-      video.addEventListener('error', onErr);
+    // Attach invisibly to DOM so iOS Safari/WebKit decodes frames instead of hanging on detached <video>
+    Object.assign(video.style, {
+      position: 'fixed',
+      left: '-9999px',
+      top: '0',
+      width: '2px',
+      height: '2px',
+      opacity: '0',
+      pointerEvents: 'none',
     });
+    document.body?.appendChild(video);
+    video.src = url;
+    video.load();
 
-    // Resolve Chromium MediaRecorder WebM Infinity duration quirk
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('Timed out decoding video clip'));
+        }, 8000);
+        const cleanup = () => {
+          clearTimeout(timer);
+          video.removeEventListener('loadeddata', onLoad);
+          video.removeEventListener('canplay', onLoad);
+          video.removeEventListener('error', onErr);
+        };
+        const onLoad = () => {
+          if (video.readyState >= 2) {
+            cleanup();
+            resolve();
+          }
+        };
+        const onErr = () => {
+          cleanup();
+          reject(new Error('Failed to decode video clip for darkroom baking'));
+        };
+        video.addEventListener('loadeddata', onLoad);
+        video.addEventListener('canplay', onLoad);
+        video.addEventListener('error', onErr);
+        if (video.readyState >= 2) onLoad();
+      });
+    } catch (err) {
+      video.remove();
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+
+    // Resolve Chromium MediaRecorder WebM Infinity duration quirk (with timeout so Safari never hangs)
     let duration = video.duration;
     if (!Number.isFinite(duration) || duration <= 0) {
       try {
         await new Promise((resolve) => {
-          const done = () => {
+          const timer = setTimeout(() => {
+            cleanup();
+            resolve();
+          }, 1200);
+          const cleanup = () => {
+            clearTimeout(timer);
             video.removeEventListener('timeupdate', done);
             video.removeEventListener('seeked', done);
+          };
+          const done = () => {
+            cleanup();
             resolve();
           };
           video.addEventListener('timeupdate', done, { once: true });
@@ -95,6 +132,7 @@ export class FrameSource {
     this.video.pause();
     this.video.removeAttribute('src');
     this.video.load();
+    this.video.remove();
     URL.revokeObjectURL(this.url);
   }
 }

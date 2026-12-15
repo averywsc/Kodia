@@ -30,7 +30,7 @@ export function mountViewfinder(studio, vfEl, { osd, loupe }) {
 
   vfEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (e.target.closest('button, input, .vf-loupe-hud, .vf-video-bar, .vf-lens-bar')) return;
+    if (e.target.closest('button, input, .vf-loupe-hud, .vf-video-bar, .vf-lens-bar, .stock-rail')) return;
     vfEl.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 

@@ -3,7 +3,7 @@
  * Network-first with offline cache fallback so updates load cleanly while remaining 100% offline-capable.
  */
 
-const CACHE_NAME = 'kodia-v5';
+const CACHE_NAME = 'kodia-v6';
 
 const SHELL_ASSETS = [
   './',
@@ -55,6 +55,7 @@ const SHELL_ASSETS = [
   './js/ui/FirmwareOSD.js',
   './js/ui/Loupe.js',
   './js/ui/Viewfinder.js',
+  './js/ui/StockRail.js',
   './js/ui/ControlDeck.js',
   './js/ui/TransportBar.js',
   './js/ui/LightTable.js',

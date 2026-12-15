@@ -909,9 +909,14 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       if (item.blobs.charge) chargeSnap = await storage.getFloat(item.blobs.charge);
       if (item.blobs.burn) burnSnap = await storage.getFloat(item.blobs.burn);
 
-      renderPreview();
+      if (isReel && item.blobs?.developed) {
+        showVideoPlayer = true;
+        await syncPreviewSurface();
+      } else {
+        renderPreview();
+      }
 
-      if (viewMode === 'develop') {
+      if (viewMode === 'develop' && !showVideoPlayer) {
         if (isPending) {
           const syncPending = async () => {
             if (!gpu || !currentItem || viewMode !== 'develop') return;

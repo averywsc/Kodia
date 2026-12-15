@@ -32,11 +32,43 @@ function bitmapToBlob(bitmap, type = 'image/png', quality = 0.95) {
   return canvasToBlob(canvas, type, quality);
 }
 
+function canPlayWebM() {
+  try {
+    const v = document.createElement('video');
+    return v.canPlayType('video/webm; codecs="vp8"') !== '' || v.canPlayType('video/webm; codecs="vp9"') !== '';
+  } catch {
+    return false;
+  }
+}
+
 function pickRecorderMime(withAudio = true) {
-  const candidates = withAudio
-    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
-    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
-  return candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(m)) ?? '';
+  if (typeof MediaRecorder === 'undefined') return '';
+  const preferMp4 = !canPlayWebM();
+  const mp4 = withAudio
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4'];
+  const webm = withAudio
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const candidates = preferMp4 ? [...mp4, ...webm] : [...webm, ...mp4];
+  return candidates.find((m) => MediaRecorder.isTypeSupported?.(m)) ?? '';
+}
+
+function createSafeRecorder(stream, mime) {
+  const attempts = [
+    ...(mime ? [{ mimeType: mime, videoBitsPerSecond: 8_000_000 }, { mimeType: mime }] : []),
+    { videoBitsPerSecond: 8_000_000 },
+    undefined,
+  ];
+  let lastErr = null;
+  for (const opts of attempts) {
+    try {
+      return opts ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('MediaRecorder unavailable for this stream');
 }
 
 export class CaptureController {
@@ -361,11 +393,8 @@ export class CaptureController {
       this.#recRaf = 0;
 
       if (source.kind === 'camera' && camera.active && camera.stream) {
-        const tracks = [...camera.stream.getVideoTracks()];
-        const aTrack = camera.stream.getAudioTracks()[0] ?? null;
-        if (aTrack) tracks.push(aTrack);
-        this.#recAudioTrack = aTrack;
-        recordStream = new MediaStream(tracks);
+        this.#recAudioTrack = camera.stream.getAudioTracks()[0] ?? null;
+        recordStream = camera.stream;
       } else {
         // Test Chart or Imported Video/Image: capture clean raw source into a dedicated raw canvas
         const w = Math.max(2, Math.min(1280, source.width || 1280) & ~1);
@@ -376,37 +405,39 @@ export class CaptureController {
         const c2d = cvs.getContext('2d');
         this.#recCanvas = cvs;
 
-        const pump = () => {
-          if (!this.#rec || this.#rec.state !== 'recording') return;
+        const paintFrame = () => {
           if (source.kind === 'video' && source.media?.video) {
             c2d.drawImage(source.media.video, 0, 0, w, h);
           } else if (source.kind === 'image' && source.media?.bitmap) {
             c2d.drawImage(source.media.bitmap, 0, 0, w, h);
           } else if (this.studio.graph?.has('linear')) {
-            // Capture clean pre-emulation linear test chart so offline baking applies full physics once!
             try {
               const rawImg = this.studio.graph.readImageData('linear', { program: 'encode', width: w, height: h });
               c2d.putImageData(rawImg, 0, 0);
             } catch {
               c2d.drawImage(this.studio.canvas, 0, 0, w, h);
             }
+          } else {
+            c2d.drawImage(this.studio.canvas, 0, 0, w, h);
           }
+        };
+        // Prime first frame synchronously before captureStream starts
+        paintFrame();
+
+        const pump = () => {
+          if (!this.#rec || this.#rec.state !== 'recording') return;
+          paintFrame();
           this.#recRaf = requestAnimationFrame(pump);
         };
         recordStream = cvs.captureStream(this.#recCaptureFps);
         this.#recAudioTrack = null;
         this.#recStream = recordStream;
-        // Start pump once MediaRecorder begins
         this.#recPump = pump;
       }
 
       const mime = pickRecorderMime(!!this.#recAudioTrack);
-      const opts = {
-        ...(mime ? { mimeType: mime } : {}),
-        videoBitsPerSecond: 10_000_000,
-      };
       this.#recChunks = [];
-      const rec = new MediaRecorder(recordStream, opts);
+      const rec = createSafeRecorder(recordStream, mime);
       rec.ondataavailable = (ev) => {
         if (ev.data?.size > 0) this.#recChunks.push(ev.data);
       };
@@ -418,7 +449,9 @@ export class CaptureController {
         core === 'super8' && cartridges.active?.leaderPending ? 0 : -1;
       this.leaderFrame = this.#leaderStartFrame;
 
-      rec.start(250);
+      // Avoid short timeslices on MP4/Safari (prevents empty or unplayable fragmented MP4 headers)
+      if (/mp4/i.test(rec.mimeType || mime)) rec.start();
+      else rec.start(1000);
       if (this.#recCanvas && this.#recPump) this.#recRaf = requestAnimationFrame(this.#recPump);
 
       if (isSuper8 && state.super8.motorHum) {
@@ -462,16 +495,41 @@ export class CaptureController {
 
     try {
       const videoBlob = await new Promise((resolve, reject) => {
+        const mime = rec.mimeType || 'video/webm';
         rec.onstop = () => {
-          const mime = rec.mimeType || 'video/webm';
           resolve(new Blob(this.#recChunks, { type: mime }));
         };
         rec.onerror = (ev) => reject(ev.error || new Error('MediaRecorder error'));
         if (rec.state !== 'inactive') rec.stop();
-        else resolve(new Blob(this.#recChunks, { type: 'video/webm' }));
+        else resolve(new Blob(this.#recChunks, { type: mime }));
       });
 
       this.#cleanupRecorder();
+
+      if (!videoBlob || videoBlob.size === 0) {
+        throw new Error('Recorded clip was empty — try holding record for at least 1 second');
+      }
+
+      // Capture immediate poster thumbnail from live GPU output so Darkroom cards never show blank frames
+      let posterBlob = null;
+      try {
+        const pipe = this.studio.pipeline;
+        const graph = this.studio.graph;
+        const w = source.width || 1280;
+        const h = source.height || 960;
+        if (pipe?.final && graph?.has(pipe.final)) {
+          const tw = Math.min(512, w);
+          const th = Math.max(2, Math.round((tw * h) / Math.max(1, w)));
+          const prevImg = graph.readImageData(pipe.final, { program: 'encode', width: tw, height: th });
+          const cvs = document.createElement('canvas');
+          cvs.width = prevImg.width;
+          cvs.height = prevImg.height;
+          cvs.getContext('2d').putImageData(prevImg, 0, 0);
+          posterBlob = await canvasToBlob(cvs, 'image/jpeg', 0.84);
+        }
+      } catch {
+        /* Developer will generate poster when ready */
+      }
 
       // Restore preview sensor frame rate after slow-mo recording
       if (slowmo && source.kind === 'camera' && camera.active) {
@@ -490,7 +548,8 @@ export class CaptureController {
         const frames = Math.max(1, Math.round(duration * filmFramesPerSecond(s8Fps, slowmo)));
         const clip = await cartridges.appendClip({
           videoBlob,
-          audioBlob: null, // audio track is already inside videoBlob when mic was active
+          audioBlob: null,
+          thumbBlob: posterBlob,
           frames,
           duration,
           captureFps,
@@ -500,10 +559,10 @@ export class CaptureController {
         });
         const rem = cartridges.remainingFrames();
         if (rem <= 0) {
-          this.studio.toast('50FT CARTRIDGE EXPOSED — AUTO-EJECTING TO DARKROOM…', 'info');
+          this.studio.toast('50ft cartridge full — developing roll in Darkroom…', 'info');
           await cartridges.ejectAndDevelop();
         } else {
-          this.studio.toast(`CLIP #${cartridges.active.clips.length} RECORDED TO CARTRIDGE (${frames}F)`, 'info');
+          this.studio.toast(`Clip #${cartridges.active.clips.length} saved to roll — tap Develop Roll or open Darkroom`, 'info');
         }
         bus.emit('capture:clip', clip);
         return clip;
@@ -514,6 +573,12 @@ export class CaptureController {
       const vidExt = /mp4/i.test(videoBlob.type) ? 'mp4' : 'webm';
       const rawKey = `raw/${id}.${vidExt}`;
       await storage.putBlob(rawKey, videoBlob);
+      const blobs = { raw: rawKey };
+      if (posterBlob) {
+        const thumbKey = `thumb/${id}.jpg`;
+        await storage.putBlob(thumbKey, posterBlob);
+        blobs.thumb = thumbKey;
+      }
       const params = developParamsFor(state, mode);
       const title =
         mode === 'vidicon'
@@ -530,7 +595,7 @@ export class CaptureController {
         height,
         duration,
         params,
-        blobs: { raw: rawKey },
+        blobs,
         meta: {
           duration,
           captureFps,
