@@ -243,6 +243,20 @@ export class Developer {
       const devImageData = graph.readImageData(pipe.final, { program: 'encode' });
       const rawImageData = item.blobs.rawThumb ? null : graph.readImageData(pipe.raw, { program: 'encode' });
 
+      // Also bake a crisp backlit orange-mask film negative thumbnail for Darkroom inspection
+      let negImageData = null;
+      if (pipe.modules.includes('film35') || pipe.modules.includes('super8')) {
+        try {
+          const negState = { ...state, app: { ...state.app, view: 'negative' } };
+          graph.execute({ ...ctx, state: negState, allowNegativeView: true });
+          const negW = Math.min(512, devImageData.width);
+          const negH = Math.max(2, Math.round((negW * devImageData.height) / Math.max(1, devImageData.width)));
+          negImageData = graph.readImageData(pipe.final, { program: 'encode', width: negW, height: negH });
+        } catch {
+          /* non-fatal */
+        }
+      }
+
       const ext = format === 'image/jpeg' ? 'jpg' : 'png';
       const devKey = `dev/${item.id}.${ext}`;
       const thumbKey = `thumb/${item.id}.jpg`;
@@ -253,6 +267,11 @@ export class Developer {
       await storage.putBlob(thumbKey, thumbBlob);
 
       const blobs = { ...item.blobs, developed: devKey, thumb: thumbKey };
+      if (negImageData) {
+        const negThumbKey = `thumb/${item.id}.neg.jpg`;
+        await storage.putBlob(negThumbKey, await makeThumbBlob(negImageData));
+        blobs.negThumb = negThumbKey;
+      }
       if (rawImageData) {
         const rawThumbKey = `thumb/${item.id}.raw.jpg`;
         await storage.putBlob(rawThumbKey, await makeThumbBlob(rawImageData));

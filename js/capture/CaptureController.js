@@ -145,6 +145,18 @@ export class CaptureController {
       const state = store.state;
       const core = state.app.core;
       const params = developParamsFor(state, core);
+      // Preserve live highlight-protected GPU Auto-Exposure gain so Darkroom prints match the viewfinder
+      if (state.camera.autoExposure !== false && source.kind !== 'pattern' && source.kind !== 'none' && graph.has('@aeMeter')) {
+        try {
+          const meter = graph.readFloat('@aeMeter');
+          const gain = meter?.data?.[3];
+          if (Number.isFinite(gain) && gain > 0.1 && gain < 8) {
+            params.camera.autoEV = Math.max(-2, Math.min(2, Math.log2(gain)));
+          }
+        } catch {
+          /* non-fatal */
+        }
+      }
       const id = uid('stl');
 
       let rawBlob = null;
@@ -219,9 +231,11 @@ export class CaptureController {
         }
       }
 
-      // Immediate preview thumbnail from live developed buffer while the darkroom timer runs
+      // Immediate preview thumbnail + backlit orange-mask negative preview while the darkroom timer runs
       try {
-        const prevImg = graph.readImageData(pipe.final, { program: 'encode', width: Math.min(512, width), height: Math.max(2, Math.round((Math.min(512, width) * height) / Math.max(1, width))) });
+        const tw = Math.min(512, width);
+        const th = Math.max(2, Math.round((tw * height) / Math.max(1, width)));
+        const prevImg = graph.readImageData(pipe.final, { program: 'encode', width: tw, height: th });
         const cvs = document.createElement('canvas');
         cvs.width = prevImg.width;
         cvs.height = prevImg.height;
@@ -229,8 +243,27 @@ export class CaptureController {
         const thumbKey = `thumb/${id}.jpg`;
         await storage.putBlob(thumbKey, await canvasToBlob(cvs, 'image/jpeg', 0.84));
         blobs.thumb = thumbKey;
+
+        // Also capture the genuine backlit orange-mask film negative right away so Darkroom shows the real negative developing!
+        if (this.studio.lastCtx && (pipe.modules.includes('film35') || pipe.modules.includes('super8'))) {
+          const negCtx = {
+            ...this.studio.lastCtx,
+            state: { ...this.studio.lastCtx.state, app: { ...this.studio.lastCtx.state.app, view: 'negative' } },
+            allowNegativeView: true,
+          };
+          graph.execute(negCtx);
+          const negImg = graph.readImageData(pipe.final, { program: 'encode', width: tw, height: th });
+          cvs.width = negImg.width;
+          cvs.height = negImg.height;
+          cvs.getContext('2d').putImageData(negImg, 0, 0);
+          const negKey = `thumb/${id}.neg.jpg`;
+          await storage.putBlob(negKey, await canvasToBlob(cvs, 'image/jpeg', 0.84));
+          blobs.negThumb = negKey;
+          // Restore live viewfinder graph output cleanly
+          graph.execute(this.studio.lastCtx);
+        }
       } catch {
-        /* Developer will generate thumb when ready */
+        /* Developer will generate thumbs when ready */
       }
 
       const labelStock =

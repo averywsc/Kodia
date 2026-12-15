@@ -65,6 +65,7 @@ uniform float u_grainSeed;
 uniform int u_process;        // 0 = negative, 1 = reversal
 uniform float u_bw;           // 1 = black & white panchromatic
 uniform float u_negativeView; // 1 = live backlit negative viewfinder
+uniform float u_developPhase; // < 0 = normal (1.0), 0.0..1.0 = live C-41 chemical bath -> backlit negative -> positive print
 uniform mat3 u_castMat;
 uniform mat3 u_crosstalkMat;
 uniform mat3 u_scanMat;
@@ -360,8 +361,26 @@ void main() {
 
     float scanDensity = -u_print1.z * 0.30103;
     vec3 Dfinal = dRel + 0.7447275 + scanDensity + grain + wToe * u_dyeToe + wShoulder * u_dyeShoulder;
-    outLinear = exp10v(-Dfinal);
-    outLinear = max(u_scanMat * outLinear, vec3(0.0));
+    vec3 posOut = max(u_scanMat * exp10v(-Dfinal), vec3(0.0));
+
+    if (u_negativeView > 0.5 || (u_developPhase >= 0.0 && u_developPhase < 0.999)) {
+      vec3 Dneg = evalFilmHD(x) + grain;
+      vec3 negT = exp10v(-max(Dneg - dMin * 0.55, vec3(0.0)));
+      vec3 negBase = u_bw > 0.5 ? vec3(0.92, 0.93, 0.96) : u_mask;
+      vec3 negFull = negT * negBase * 2.25;
+      if (u_negativeView > 0.5) {
+        outLinear = negFull;
+      } else {
+        // 0.0..0.38: latent orange/silver base emerges in chemical bath -> 0.38..0.58: backlit negative -> 0.58..1.0: positive reversal
+        float bath = smoothstep(0.0, 0.38, u_developPhase);
+        vec3 baseTint = negBase * 0.92;
+        vec3 negStage = mix(baseTint, negFull, bath);
+        float invertT = smoothstep(0.56, 1.0, u_developPhase);
+        outLinear = mix(negStage, posOut, invertT);
+      }
+    } else {
+      outLinear = posOut;
+    }
   } else {
     vec3 D = evalFilmHD(x);
     vec3 dRel = D - dRef;
@@ -373,9 +392,11 @@ void main() {
     vec3 Dgrained = D + grain;
     vec3 dRelGrained = dRel + grain;
 
+    vec3 negT = exp10v(-max(Dgrained - dMin * 0.55, vec3(0.0)));
+    vec3 negFull = negT * u_mask * 2.35;
+
     if (u_negativeView > 0.5) {
-      vec3 negT = exp10v(-max(Dgrained - dMin * 0.55, vec3(0.0)));
-      outLinear = negT * u_mask * 2.35;
+      outLinear = negFull;
     } else {
       float pMin = u_print0.x;
       float pMax = u_print0.y;
@@ -392,15 +413,27 @@ void main() {
       );
 
       vec3 Pshifted = (P - vec3(pMid)) + vec3(0.7447275) + wToe * u_dyeToe + wShoulder * u_dyeShoulder;
-      outLinear = exp10v(-Pshifted);
+      vec3 posOut = exp10v(-Pshifted);
 
       if (u_bw < 0.5) {
-        float Y = luma(outLinear);
-        outLinear = mix(vec3(Y), outLinear, u_print1.y);
+        float Y = luma(posOut);
+        posOut = mix(vec3(Y), posOut, u_print1.y);
       } else {
-        outLinear = vec3(luma(outLinear));
+        posOut = vec3(luma(posOut));
       }
-      outLinear = max(u_scanMat * outLinear, vec3(0.0));
+      posOut = max(u_scanMat * posOut, vec3(0.0));
+
+      if (u_developPhase >= 0.0 && u_developPhase < 0.999) {
+        // Real C-41 chemical emergence: pale orange film base -> full silver/dye negative -> RA-4 positive inversion
+        float bath = smoothstep(0.0, 0.38, u_developPhase);
+        vec3 baseFog = u_mask * (u_bw > 0.5 ? 0.65 : 0.95);
+        vec3 negEmerged = mix(baseFog, negFull, bath);
+        // Subtle chemical sheen / density build as silver halides reduce in developer
+        float invertT = smoothstep(0.56, 1.0, u_developPhase);
+        outLinear = mix(negEmerged, posOut, invertT);
+      } else {
+        outLinear = posOut;
+      }
     }
   }
 

@@ -53,8 +53,14 @@ export function createInitialState() {
       fps: 0,
       audio: false,
       zoom: 1,
-      zoomMax: 1,
+      zoomMin: 1,
+      zoomMax: 8,
       digitalZoom: 1,
+      hasUltraWide: false,
+      hasTelephoto: false,
+      activeLensRole: 'wide', // 'ultrawide' | 'wide' | 'telephoto'
+      lensBaseZoom: 1,
+      devices: [], // discovered physical rear/front videoinput devices
       torch: false,
       torchSupported: false,
       focusLock: false,
@@ -63,8 +69,11 @@ export function createInitialState() {
       aeLockMode: 'none', // 'none' | 'hardware' | 'software'
       focusPoint: { x: 0.5, y: 0.5 }, // sensor coords, top-left origin
       meterPoint: { x: 0.5, y: 0.5 },
+      meterSpot: false, // true after explicit tap-to-meter until unlocked/reset
+      autoExposure: true, // continuous highlight-protected photographic GPU AE
       ev: 0,
       softwareEV: 0, // portion of EV + BLC + manual offset the input shader must apply
+      autoEV: 0, // snapshotted GPU AE offset carried into offline Darkroom develop
       evRange: EXPOSURE.evRange.slice(),
       blc: false,
       blcMode: 'software',
@@ -222,6 +231,7 @@ export function developParamsFor(state, core = state.app.core) {
       mirror: state.camera.mirror,
       digitalZoom: state.camera.digitalZoom,
       softwareEV: state.camera.softwareEV,
+      autoEV: state.camera.autoEV || 0,
       blc: state.camera.blc,
     },
   };

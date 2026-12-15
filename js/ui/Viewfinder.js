@@ -30,7 +30,7 @@ export function mountViewfinder(studio, vfEl, { osd, loupe }) {
 
   vfEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (e.target.closest('button, input, .vf-loupe-hud, .vf-video-bar')) return;
+    if (e.target.closest('button, input, .vf-loupe-hud, .vf-video-bar, .vf-lens-bar')) return;
     vfEl.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -165,7 +165,7 @@ export function mountViewfinder(studio, vfEl, { osd, loupe }) {
       e.preventDefault();
       if (store.get('loupe.enabled')) {
         const cur = store.get('loupe.zoom');
-        const next = Math.max(1.5, Math.min(4.0, cur - Math.sign(e.deltaY) * 0.5));
+        const next = Math.max(1.5, Math.min(6.0, cur - Math.sign(e.deltaY) * 0.5));
         store.set('loupe.zoom', next);
         return;
       }

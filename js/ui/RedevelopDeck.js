@@ -43,12 +43,26 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
   let chargeSnap = null;
   let burnSnap = null;
   let loupe = { enabled: false, x: 0.5, y: 0.5, zoom: 4, radius: 0.2, split: 0.5 };
+  let viewMode = 'positive'; // 'positive' | 'negative' | 'develop' | 'compare'
+  let developPhase = 1; // 0..1 live chemical bath -> backlit negative -> positive print
+  let devAnimRaf = 0;
+  let devSyncTimer = 0;
+  let viewZoom = 1; // 1..6 (600% pan & grain inspection)
+  let viewPan = [0.5, 0.5];
   let showVideoPlayer = false;
   let videoUrl = null;
   let baking = false;
   let canvasEl = null;
 
+  function stopDevAnim() {
+    if (devAnimRaf) cancelAnimationFrame(devAnimRaf);
+    devAnimRaf = 0;
+    if (devSyncTimer) clearInterval(devSyncTimer);
+    devSyncTimer = 0;
+  }
+
   function disposePreview() {
+    stopDevAnim();
     if (videoUrl) {
       URL.revokeObjectURL(videoUrl);
       videoUrl = null;
@@ -80,7 +94,12 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
   function buildState() {
     const base = createInitialState();
     return deepMergeSchema(base, {
-      app: { ...base.app, core: working.core || 'film', view: 'positive' },
+      app: {
+        ...base.app,
+        core: working.core || 'film',
+        view: viewMode === 'negative' ? 'negative' : 'positive',
+        compare: viewMode === 'compare',
+      },
       camera: { ...base.camera, ...(working.camera || {}), exposureLock: false, aeLockMode: 'none' },
       film: { ...base.film, ...(working.film || {}) },
       super8: { ...base.super8, ...(working.super8 || {}) },
@@ -90,11 +109,18 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
     });
   }
 
+  function clampPan(panX, panY, z) {
+    if (z <= 1.001) return [0.5, 0.5];
+    const half = 0.5 / z;
+    return [Math.max(half, Math.min(1 - half, panX)), Math.max(half, Math.min(1 - half, panY))];
+  }
+
   function renderPreview() {
     if (!gpu || !graph || !srcTex || showVideoPlayer) return;
     gpu.resizeCanvasToDisplay(2);
     const state = buildState();
-    const sig = pipelineSignature(state, { mode: 'develop', lite: false });
+    const portrait = srcMeta.height > srcMeta.width;
+    const sig = pipelineSignature(state, { mode: 'develop', lite: false, portrait });
 
     if (sig !== pipeSig || !pipeline) {
       graph.reset();
@@ -104,7 +130,8 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       pipeSig = sig;
     }
 
-    const maxEdge = Math.min(1440, gpu.caps.maxTextureSize);
+    const isMobile = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
+    const maxEdge = Math.min(isMobile ? 1600 : 2048, gpu.caps.maxTextureSize);
     const sc = Math.min(1, maxEdge / Math.max(srcMeta.width, srcMeta.height));
     graph.setSize(Math.max(2, Math.round(srcMeta.width * sc)), Math.max(2, Math.round(srcMeta.height * sc)));
     graph.setExternal('source', srcTex, srcMeta.width, srcMeta.height);
@@ -133,6 +160,10 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       grainSeed: ((currentItem?.createdAt ?? 0) % 997) + 13,
       stampDate: currentItem?.createdAt,
       leaderFrame: -1,
+      allowNegativeView: true,
+      developPhase: viewMode === 'develop' ? developPhase : -1,
+      viewZoom,
+      viewPan,
       state,
       source: {
         texture: srcTex,
@@ -157,18 +188,23 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
     graph.present(pipeline.present, ctx);
   }
 
-  async function open(item) {
+  async function open(item, { initialMode = null } = {}) {
     disposePreview();
     currentItem = item;
     working = cloneParams(item.params);
     loupe = { enabled: false, x: 0.5, y: 0.5, zoom: 4, radius: 0.2, split: 0.5 };
     const isReel = item.kind === 'reel' || item.kind === 'video';
+    const isPending = item.status === 'queued' || item.status === 'developing';
+    viewMode = initialMode || (isPending ? 'develop' : 'positive');
+    developPhase = viewMode === 'develop' ? (isPending ? 0.28 : 0.0) : 1.0;
+    viewZoom = 1;
+    viewPan = [0.5, 0.5];
     showVideoPlayer = false;
 
     clear(container);
     container.hidden = false;
 
-    const statusBadge = h('span', { class: 'lt-subtitle' }, 'Non-destructive edit');
+    const statusBadge = h('span', { class: 'lt-subtitle' }, isPending ? 'Developing negative' : 'Non-destructive edit');
 
     const viewToggleBtn = isReel
       ? h(
@@ -202,13 +238,177 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
     const header = h(
       'header',
       { class: 'lt-header' },
-      h('div', { class: 'lt-header__left' }, closeBtn, h('span', { class: 'lt-title' }, `Re-Develop · ${item.name}`), statusBadge),
+      h('div', { class: 'lt-header__left' }, closeBtn, h('span', { class: 'lt-title' }, `Darkroom · ${item.name}`), statusBadge),
       h('div', { class: 'lt-header__right' }, viewToggleBtn)
     );
 
-    // Preview Stage with Interactive 400% Grain Microscope Loupe
+    // Preview Stage: Live Negative Development + 100%–600% Pinch/Pan Grain Microscope
     canvasEl = h('canvas', { class: 'redev-canvas' });
     const videoEl = h('video', { class: 'redev-video', controls: true, loop: true, playsinline: true, hidden: true });
+
+    const devStageLabel = h('span', { class: 'redev-dev-bar__stage' }, 'C-41 Bath');
+    const devSlider = h('input', {
+      type: 'range',
+      class: 'redev-dev-bar__slider',
+      min: '0',
+      max: '1',
+      step: '0.01',
+      value: String(developPhase),
+      'aria-label': 'Negative to Positive development progress',
+    });
+
+    function stageNameForPhase(p) {
+      if (p < 0.34) return 'C-41 Bath';
+      if (p < 0.58) return '35mm Negative';
+      if (p < 0.96) return 'Printing Positive';
+      return 'Developed';
+    }
+
+    function syncDevUI() {
+      devBar.hidden = viewMode !== 'develop' || showVideoPlayer;
+      devStageLabel.textContent = stageNameForPhase(developPhase);
+      if (document.activeElement !== devSlider) devSlider.value = String(developPhase);
+    }
+
+    function playDevelopAnimation(fromPhase = 0) {
+      stopDevAnim();
+      developPhase = fromPhase;
+      syncDevUI();
+      const start = performance.now();
+      const dur = 3600;
+      const tick = (now) => {
+        if (viewMode !== 'develop' || !gpu) {
+          devAnimRaf = 0;
+          return;
+        }
+        const t = Math.min(1, (now - start) / dur);
+        developPhase = fromPhase + (1 - fromPhase) * t;
+        syncDevUI();
+        renderPreview();
+        if (t < 1) devAnimRaf = requestAnimationFrame(tick);
+        else devAnimRaf = 0;
+      };
+      devAnimRaf = requestAnimationFrame(tick);
+    }
+
+    devSlider.addEventListener('input', () => {
+      stopDevAnim();
+      developPhase = parseFloat(devSlider.value);
+      syncDevUI();
+      renderPreview();
+    });
+
+    const devReplayBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'vf-loupe-hud__btn is-active',
+        onClick: () => {
+          audio.playSwitchDetent(1.1);
+          playDevelopAnimation(0);
+        },
+      },
+      'Replay'
+    );
+
+    const devFastBtn = isPending
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'vf-loupe-hud__btn is-active',
+            onClick: () => {
+              audio.playSwitchDetent(1.15);
+              queue.fastDevelopAll(item.id);
+              playDevelopAnimation(Math.min(developPhase, 0.45));
+            },
+          },
+          'Develop Now'
+        )
+      : null;
+
+    const devBar = h('div', { class: 'redev-dev-bar', hidden: viewMode !== 'develop' }, devStageLabel, devSlider, devFastBtn || devReplayBtn);
+
+    // Top View Switcher: Positive · Negative · Develop · Split
+    const viewBtnDefs = [
+      { id: 'positive', label: 'Positive' },
+      { id: 'negative', label: 'Negative' },
+      { id: 'develop', label: 'Develop' },
+      { id: 'compare', label: 'Compare' },
+    ];
+    const viewBtns = new Map();
+    const syncViewBtns = () => {
+      for (const [id, b] of viewBtns) {
+        const active = id === viewMode;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
+      syncDevUI();
+    };
+    const viewBar = h(
+      'div',
+      { class: 'redev-view-bar', role: 'group', 'aria-label': 'Darkroom View Mode' },
+      ...viewBtnDefs.map((d) => {
+        const b = h(
+          'button',
+          {
+            type: 'button',
+            class: 'vf-loupe-hud__btn',
+            onClick: () => {
+              audio.playSwitchDetent(1.05);
+              stopDevAnim();
+              viewMode = d.id;
+              if (d.id === 'compare') loupe.enabled = false;
+              syncViewBtns();
+              syncLoupeUI();
+              if (d.id === 'develop') {
+                playDevelopAnimation(0);
+              } else {
+                renderPreview();
+              }
+            },
+          },
+          d.label
+        );
+        viewBtns.set(d.id, b);
+        return b;
+      })
+    );
+
+    // Bottom Grain Zoom (1x · 2x · 4x · 6x) + 400% Split Loupe Bar
+    const zoomHint = h('div', { class: 'redev-zoom-hint' }, 'Pinch, scroll, or double-tap to inspect silver grain');
+    const zoomPresets = [1, 2, 4, 6];
+    const zoomBtns = new Map();
+    function syncZoomUI() {
+      let best = 1;
+      let bestD = Infinity;
+      for (const z of zoomPresets) {
+        const d = Math.abs(Math.log(viewZoom / z));
+        if (d < bestD) {
+          bestD = d;
+          best = z;
+        }
+      }
+      for (const [z, b] of zoomBtns) {
+        const active = z === best;
+        b.classList.toggle('is-active', active);
+        b.textContent = active && Math.abs(viewZoom - z) > 0.15 ? `${viewZoom.toFixed(1)}×` : `${z}×`;
+      }
+      zoomHint.textContent = viewZoom > 1.05 ? `${Math.round(viewZoom * 100)}% Grain View · Drag to pan` : 'Pinch, scroll, or double-tap to inspect silver grain';
+      canvasEl.style.cursor = loupe.enabled ? 'crosshair' : viewZoom > 1.05 ? 'grab' : 'zoom-in';
+    }
+
+    function setGrainZoom(nextZoom, anchorU = null, anchorV = null) {
+      const clamped = Math.max(1, Math.min(6, nextZoom));
+      if (anchorU != null && anchorV != null && clamped > 1.01) {
+        viewPan = clampPan(anchorU, anchorV, clamped);
+      } else {
+        viewPan = clampPan(viewPan[0], viewPan[1], clamped);
+      }
+      viewZoom = clamped;
+      syncZoomUI();
+      renderPreview();
+    }
 
     const loupeToggleBtn = h(
       'button',
@@ -219,13 +419,15 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
         onClick: () => {
           audio.playSwitchDetent(1.05);
           loupe.enabled = !loupe.enabled;
-          loupeToggleBtn.classList.toggle('is-active', loupe.enabled);
-          loupeToggleBtn.setAttribute('aria-pressed', String(loupe.enabled));
-          loupeToggleBtn.textContent = loupe.enabled ? 'Loupe 400% On' : 'Loupe 400%';
+          if (loupe.enabled && viewMode === 'compare') {
+            viewMode = 'positive';
+            syncViewBtns();
+          }
+          syncLoupeUI();
           renderPreview();
         },
       },
-      'Loupe 400%'
+      'Loupe'
     );
     const loupeWiper = h('input', {
       type: 'range',
@@ -234,15 +436,17 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       max: '1',
       step: '0.01',
       value: '0.5',
+      hidden: true,
       'aria-label': 'Split-screen Raw vs Developed wiper',
     });
+    const syncLoupeUI = () => {
+      loupeToggleBtn.classList.toggle('is-active', loupe.enabled);
+      loupeToggleBtn.setAttribute('aria-pressed', String(loupe.enabled));
+      loupeToggleBtn.textContent = loupe.enabled ? 'Loupe On' : 'Loupe';
+      loupeWiper.hidden = !loupe.enabled;
+      syncZoomUI();
+    };
     loupeWiper.addEventListener('input', () => {
-      if (!loupe.enabled) {
-        loupe.enabled = true;
-        loupeToggleBtn.classList.add('is-active');
-        loupeToggleBtn.setAttribute('aria-pressed', 'true');
-        loupeToggleBtn.textContent = 'Loupe 400% On';
-      }
       loupe.split = parseFloat(loupeWiper.value);
       renderPreview();
     });
@@ -250,36 +454,147 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
     const loupeBar = h(
       'div',
       { class: 'redev-loupe-bar' },
+      ...zoomPresets.map((z) => {
+        const b = h(
+          'button',
+          {
+            type: 'button',
+            class: 'vf-loupe-hud__btn',
+            title: z === 1 ? 'Fit frame' : `Inspect grain at ${z * 100}%`,
+            onClick: () => {
+              audio.playSwitchDetent(z > 1 ? 1.1 : 0.9);
+              setGrainZoom(z);
+            },
+          },
+          `${z}×`
+        );
+        zoomBtns.set(z, b);
+        return b;
+      }),
+      h('span', { class: 'redev-bar-sep' }),
       loupeToggleBtn,
-      h('span', { class: 'vf-loupe-hud__tag' }, 'Raw'),
-      loupeWiper,
-      h('span', { class: 'vf-loupe-hud__tag', style: { color: 'var(--accent)' } }, 'Film')
+      loupeWiper
     );
 
-    const previewPane = h('div', { class: 'redev-preview' }, canvasEl, videoEl, loupeBar);
+    const previewPane = h('div', { class: 'redev-preview' }, canvasEl, videoEl, viewBar, devBar, zoomHint, loupeBar);
+    syncViewBtns();
+    syncLoupeUI();
 
-    // Drag inside preview pane to position the 400% Grain Microscope Loupe or slide its wiper
-    let dragKind = null;
+    // Multi-touch Pinch-to-Zoom (1x..6x), Drag Pan, Double-Tap 400% Grain Jump, & Loupe Wiper
+    const pointers = new Map();
+    let dragKind = null; // 'lens' | 'wiper' | 'pan' | 'pinch'
+    let panStartClient = [0, 0];
+    let panStartUV = [0.5, 0.5];
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let lastTapMs = 0;
+
+    function clientToContentUV(cx, cy) {
+      const pt = graph.clientToImage(cx, cy);
+      return {
+        u: viewPan[0] + (pt.u - 0.5) / viewZoom,
+        v: viewPan[1] + (pt.v - 0.5) / viewZoom,
+        screenU: pt.u,
+        screenV: pt.v,
+      };
+    }
+
     canvasEl.addEventListener('pointerdown', (e) => {
-      if (!loupe.enabled || !graph) return;
+      if (!graph) return;
       canvasEl.setPointerCapture?.(e.pointerId);
-      const pt = graph.clientToImage(e.clientX, e.clientY);
-      const p = graph.presentRect;
-      const minDim = Math.max(1, Math.min(p.w, p.h));
-      const dx = ((pt.u - loupe.x) * p.w) / minDim;
-      const wiperX = -loupe.radius + 2 * loupe.radius * loupe.split;
-      dragKind = Math.abs(dx - wiperX) < 0.03 ? 'wiper' : 'lens';
-      moveLoupe(e.clientX, e.clientY);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2) {
+        const [a, b] = Array.from(pointers.values());
+        pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        pinchStartZoom = viewZoom;
+        dragKind = 'pinch';
+        return;
+      }
+
+      if (loupe.enabled) {
+        const pt = graph.clientToImage(e.clientX, e.clientY);
+        const p = graph.presentRect;
+        const minDim = Math.max(1, Math.min(p.w, p.h));
+        const dx = ((pt.u - loupe.x) * p.w) / minDim;
+        const wiperX = -loupe.radius + 2 * loupe.radius * loupe.split;
+        dragKind = Math.abs(dx - wiperX) < 0.035 ? 'wiper' : 'lens';
+        moveLoupe(e.clientX, e.clientY);
+        return;
+      }
+
+      // Double-tap / double-click toggles 1x <-> 4x (400% silver grain view) right where you tapped
+      const now = performance.now();
+      if (now - lastTapMs < 310) {
+        lastTapMs = 0;
+        audio.playSwitchDetent(viewZoom > 1.5 ? 0.9 : 1.15);
+        if (viewZoom > 1.5) {
+          setGrainZoom(1, 0.5, 0.5);
+        } else {
+          const hit = clientToContentUV(e.clientX, e.clientY);
+          setGrainZoom(4, hit.u, hit.v);
+        }
+        return;
+      }
+      lastTapMs = now;
+
+      if (viewZoom > 1.02) {
+        dragKind = 'pan';
+        panStartClient = [e.clientX, e.clientY];
+        panStartUV = [viewPan[0], viewPan[1]];
+        canvasEl.style.cursor = 'grabbing';
+      }
     });
+
     canvasEl.addEventListener('pointermove', (e) => {
-      if (!dragKind) return;
-      moveLoupe(e.clientX, e.clientY);
+      if (!pointers.has(e.pointerId) || !graph) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (dragKind === 'pinch' && pointers.size >= 2) {
+        const [a, b] = Array.from(pointers.values());
+        const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        setGrainZoom(pinchStartZoom * (dist / pinchStartDist));
+        return;
+      }
+      if (dragKind === 'lens' || dragKind === 'wiper') {
+        moveLoupe(e.clientX, e.clientY);
+        return;
+      }
+      if (dragKind === 'pan') {
+        const r = canvasEl.getBoundingClientRect();
+        const p = graph.presentRect;
+        const cssW = Math.max(1, (p.w / Math.max(1, canvasEl.width)) * r.width);
+        const cssH = Math.max(1, (p.h / Math.max(1, canvasEl.height)) * r.height);
+        const dx = (e.clientX - panStartClient[0]) / (cssW * viewZoom);
+        const dy = (e.clientY - panStartClient[1]) / (cssH * viewZoom);
+        viewPan = clampPan(panStartUV[0] - dx, panStartUV[1] + dy, viewZoom);
+        renderPreview();
+      }
     });
-    const endDrag = () => {
-      dragKind = null;
+
+    const endDrag = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2 && dragKind === 'pinch') dragKind = null;
+      if (pointers.size === 0) {
+        dragKind = null;
+        syncZoomUI();
+      }
     };
     canvasEl.addEventListener('pointerup', endDrag);
     canvasEl.addEventListener('pointercancel', endDrag);
+
+    // Desktop mouse wheel smooth grain zoom toward cursor (1x..6x)
+    canvasEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (!graph) return;
+        e.preventDefault();
+        const hit = clientToContentUV(e.clientX, e.clientY);
+        const next = Math.max(1, Math.min(6, viewZoom * Math.exp(-e.deltaY * 0.002)));
+        setGrainZoom(next, hit.u, hit.v);
+      },
+      { passive: false }
+    );
 
     function moveLoupe(cx, cy) {
       if (!graph) return;
@@ -308,7 +623,10 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
           videoEl.hidden = false;
           canvasEl.hidden = true;
           loupeBar.hidden = true;
-          viewToggleBtn.textContent = 'LIVE GPU FRAME GRADE';
+          viewBar.hidden = true;
+          devBar.hidden = true;
+          zoomHint.hidden = true;
+          viewToggleBtn.textContent = 'Live Frame Grade';
           videoEl.play().catch(() => {});
           return;
         }
@@ -318,7 +636,10 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       videoEl.hidden = true;
       canvasEl.hidden = false;
       loupeBar.hidden = false;
-      if (viewToggleBtn) viewToggleBtn.textContent = 'PLAY DEVELOPED REEL';
+      viewBar.hidden = false;
+      zoomHint.hidden = false;
+      syncDevUI();
+      if (viewToggleBtn) viewToggleBtn.textContent = 'Play Reel';
       renderPreview();
     }
 
@@ -589,6 +910,36 @@ export function mountRedevelopDeck(studio, container, { onSaved = null } = {}) {
       if (item.blobs.burn) burnSnap = await storage.getFloat(item.blobs.burn);
 
       renderPreview();
+
+      if (viewMode === 'develop') {
+        if (isPending) {
+          const syncPending = async () => {
+            if (!gpu || !currentItem || viewMode !== 'develop') return;
+            const fresh = await storage.get('items', currentItem.id);
+            if (!fresh) return;
+            currentItem = fresh;
+            if (fresh.status === 'ready') {
+              clearInterval(devSyncTimer);
+              devSyncTimer = 0;
+              statusBadge.textContent = 'Non-destructive edit';
+              if (devFastBtn) devFastBtn.replaceWith(devReplayBtn);
+              playDevelopAnimation(Math.min(developPhase, 0.56));
+              return;
+            }
+            const now = Date.now();
+            const dur = Math.max(1, fresh.developDurationMs || 20000);
+            const rem = Math.max(0, (fresh.developReadyAt ?? now) - now);
+            // Emerge smoothly into crisp backlit orange-mask 35mm negative (0.05..0.56) while steeping
+            developPhase = Math.max(0.06, Math.min(0.56, 0.06 + (1 - rem / dur) * 0.5));
+            syncDevUI();
+            renderPreview();
+          };
+          syncPending();
+          devSyncTimer = setInterval(syncPending, 120);
+        } else {
+          playDevelopAnimation(0);
+        }
+      }
     } catch (err) {
       console.error('[redevelop] preview init failed', err);
       studio.toast(`PREVIEW ERROR — ${err.message}`, 'error');

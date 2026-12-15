@@ -61,10 +61,16 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
   const wbIdentity = mat3ToGL(identity3());
   const meterPoint = new Float32Array([0.5, 0.5]);
   const loupeCenter = new Float32Array([0.5, 0.5]);
+  const viewPan = new Float32Array([0.5, 0.5]);
   const rawScale = new Float32Array([1, 1]);
   const rawOffset = new Float32Array([0, 0]);
 
-  // ── Layer 1A: 1x1 Software AE-Lock Meter (runs only when software AE lock is engaged) ──
+  // ── Layer 1A: 1x1 Highlight-Protected Center/Spot-Weighted GPU Auto-Exposure Meter ──
+  const aeActive = (ctx) =>
+    ctx.mode === 'live' &&
+    (ctx.state.camera.autoExposure !== false || ctx.state.camera.aeLockMode === 'software') &&
+    !ctx.state.camera.manual?.enabled;
+
   graph.addPass({
     name: 'input.aeMeter',
     output: aeMeterBuf,
@@ -73,15 +79,23 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
     size: [1, 1],
     format: 'rgba16f',
     filter: 'nearest',
-    enabled: (ctx) => ctx.mode === 'live' && ctx.state.camera.aeLockMode === 'software',
+    enabled: aeActive,
     uniforms: (ctx) => {
-      const mp = ctx.state.camera.meterPoint ?? { x: 0.5, y: 0.5 };
+      const cam = ctx.state.camera;
+      const mp = cam.meterPoint ?? { x: 0.5, y: 0.5 };
       meterPoint[0] = mp.x;
       meterPoint[1] = 1.0 - mp.y; // sensor top-left -> GL bottom-left
+      const isPattern = ctx.source?.kind === 'pattern' || ctx.source?.kind === 'none';
+      const aeOn = cam.autoExposure !== false && !cam.manual?.enabled;
       return {
         u_flipY: ctx.source.flipY ? 1 : 0,
         u_mirror: ctx.source.mirror ? 1 : 0,
-        u_aeLock: ctx.state.camera.exposureLock ? 1 : 0,
+        u_sourceLinear: ctx.source.linear ? 1 : 0,
+        u_decodeSrgb: ctx.source.needsSrgbDecode ? 1 : 0,
+        u_aeEnabled: aeOn ? 1 : 0,
+        u_aeStrength: isPattern ? 0.0 : 1.0,
+        u_aeLock: cam.exposureLock ? 1 : 0,
+        u_spotWeight: cam.meterSpot ? 1.0 : 0.0,
         u_meterPoint: meterPoint,
       };
     },
@@ -111,9 +125,11 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
       const applyCameraCrop = isLive || ctx.applyCameraProps;
       const softwareBLC = cam.blc && cam.blcMode === 'software';
       const blcEV = softwareBLC ? EXPOSURE.blcEV : 0;
-      const baseEV = (cam.softwareEV ?? 0) - blcEV;
-      const aeSoft = isLive && cam.exposureLock && cam.aeLockMode === 'software';
-      const hasMeter = aeSoft && g.has(aeMeterBuf);
+      const savedAutoEV = !isLive && ctx.applyCameraProps ? (cam.autoEV ?? 0) : 0;
+      const baseEV = (cam.softwareEV ?? 0) - blcEV + savedAutoEV;
+      const aeOn = isLive && cam.autoExposure !== false && !cam.manual?.enabled;
+      const aeSoftLock = isLive && cam.exposureLock && cam.aeLockMode === 'software';
+      const hasMeter = (aeOn || aeSoftLock) && g.has(aeMeterBuf);
 
       const u = {
         u_flipY: ctx.source.flipY ? 1 : 0,
@@ -126,7 +142,8 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
         u_blcEV: blcEV,
         u_blcKnee: EXPOSURE.blcKnee,
         u_sdrHeadroom: EXPOSURE.sdrHeadroom,
-        u_aeLock: aeSoft ? 1 : 0,
+        u_aeEnabled: aeOn ? 1 : 0,
+        u_aeLock: aeSoftLock ? 1 : 0,
         u_hasMeter: hasMeter ? 1 : 0,
         u_wbMat: wbIdentity,
       };
@@ -192,6 +209,8 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
       const lp = ctx.state.loupe;
       loupeCenter[0] = lp.x;
       loupeCenter[1] = lp.y;
+      viewPan[0] = ctx.viewPan ? ctx.viewPan[0] : 0.5;
+      viewPan[1] = ctx.viewPan ? ctx.viewPan[1] : 0.5;
       return {
         u_loupeEnabled: lp.enabled ? 1 : 0,
         u_loupeCenter: loupeCenter,
@@ -199,6 +218,8 @@ export function buildPipeline(graph, state, { mode = 'live', lite = false } = {}
         u_loupeRadius: lp.radius,
         u_loupeSplit: lp.split,
         u_compare: ctx.state.app.compare ? 1 : 0,
+        u_viewZoom: ctx.viewZoom ?? 1,
+        u_viewPan: viewPan,
         u_rawScale: rawScale,
         u_rawOffset: rawOffset,
       };

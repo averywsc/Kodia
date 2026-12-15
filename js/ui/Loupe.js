@@ -15,8 +15,8 @@ export function mountLoupeHUD(studio, overlayEl) {
   const zoomBtns = new Map();
   const zooms = [
     { val: 2, label: '200%' },
-    { val: 3, label: '300%' },
     { val: 4, label: '400%' },
+    { val: 6, label: '600%' },
   ];
 
   const wiperInput = h('input', {

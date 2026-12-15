@@ -61,6 +61,54 @@
 
 .vf-countdown[hidden] { display: none; }
 
+/* Floating Tactile Optical Lens Switcher Pill (1x · 2x · 4x · 8x) */
+.vf-lens-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: rgba(20, 14, 10, 0.78);
+  border: 1px solid rgba(247, 224, 194, 0.2);
+  border-radius: var(--r-pill);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 236, 212, 0.12);
+  pointer-events: auto;
+  z-index: 10;
+}
+
+.vf-lens-bar[hidden] { display: none; }
+
+.vf-lens-btn {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: rgba(250, 240, 226, 0.78);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.vf-lens-btn:hover { color: #fffaf2; background: rgba(255, 236, 212, 0.08); }
+.vf-lens-btn:active { transform: scale(0.94); }
+
+.vf-lens-btn.is-active {
+  background: linear-gradient(180deg, #e8b164 0%, #cf8b3c 100%);
+  color: #1c1208;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
 /* Compare Labels when full-frame Raw | Film split is active */
 .vf-compare-labels {
   position: absolute;
@@ -396,11 +444,14 @@
   .vf-pill { padding: 3px 8px; font-size: 10.5px; }
   .vf-histogram {
     left: 10px;
-    bottom: 10px;
+    top: 44px;
+    bottom: auto;
     width: 108px;
     height: 42px;
     padding: 4px 6px;
   }
+  .vf-lens-bar { bottom: 10px; gap: 2px; padding: 3px; }
+  .vf-lens-btn { min-width: 32px; height: 26px; padding: 0 7px; font-size: 10.5px; }
   .vf-compare-labels { bottom: 10px; gap: 14px; }
   .vf-loupe-hud {
     bottom: 10px;
@@ -413,7 +464,7 @@
   .vf-loupe-hud__tag { font-size: 10px; }
   .vf-loupe-hud__wiper { width: 64px; }
   .vf-video-bar {
-    bottom: 10px;
+    bottom: 50px;
     left: 10px;
     right: 10px;
     max-width: calc(100% - 20px);

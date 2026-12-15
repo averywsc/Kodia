@@ -32,7 +32,8 @@ uniform float u_baseEV;       // software EV offset excluding software BLC
 uniform float u_blcEV;        // > 0 when software BLC (+1.5 EV) is active
 uniform float u_blcKnee;      // highlight knee (0.55)
 uniform float u_sdrHeadroom;  // synthetic headroom peak (6.0) for 8-bit inputs
-uniform float u_aeLock;       // 1 = apply software AE counter-gain from u_aeMeter
+uniform float u_aeEnabled;    // 1 = apply live highlight-protected GPU Auto-Exposure from u_aeMeter
+uniform float u_aeLock;       // 1 = freeze metered exposure (software AE lock)
 uniform float u_hasMeter;     // 1 = u_aeMeter is valid
 uniform mat3 u_wbMat;
 
@@ -47,14 +48,20 @@ vec3 reconstructHeadroom(vec3 lin, float peak) {
   return lin * (Yhdr / max(Y, 1e-5));
 }
 
+// Monotonic knee-protected exposure lift (lifts shadows & midtones while protecting highlights from clipping)
+vec3 applyProtectedGain(vec3 lin, float gain, float knee) {
+  if (abs(gain - 1.0) <= 1e-4) return lin;
+  if (gain < 1.0) return lin * gain;
+  float B = gain - 1.0;
+  float Y = max(luma(lin), 0.0);
+  float effGain = 1.0 + B / (1.0 + Y / max(knee, 0.08));
+  return lin * effGain;
+}
+
 // Monotonic knee-protected Backlight Compensation (+1.5 EV shadows, protected highlights)
 vec3 applyBLC(vec3 lin, float blcEV, float knee) {
   if (blcEV <= 1e-4) return lin;
-  float boost = exp2(blcEV);
-  float B = boost - 1.0;
-  float Y = max(luma(lin), 0.0);
-  float effGain = 1.0 + B / (1.0 + Y / max(knee, 0.05));
-  return lin * effGain;
+  return applyProtectedGain(lin, exp2(blcEV), knee);
 }
 
 void main() {
@@ -85,9 +92,13 @@ void main() {
     lin = reconstructHeadroom(lin, u_sdrHeadroom);
   }
 
-  if (u_aeLock > 0.5 && u_hasMeter > 0.5) {
+  // Highlight-protected photographic Auto-Exposure / Software AE-Lock from 1x1 RGBA16F @aeMeter
+  // m.r = current smooth scene luma, m.g = locked ref luma, m.b = locked flag, m.a = active AE gain
+  if (u_hasMeter > 0.5) {
     vec4 m = texture(u_aeMeter, vec2(0.5));
-    if (m.b > 0.5 && m.r > 1e-4 && m.g > 1e-4) {
+    if (u_aeEnabled > 0.5 && m.a > 0.05) {
+      lin = applyProtectedGain(lin, clamp(m.a, 0.28, 3.8), 0.72);
+    } else if (u_aeLock > 0.5 && m.b > 0.5 && m.r > 1e-4 && m.g > 1e-4) {
       float holdGain = clamp(m.g / m.r, 0.25, 4.0);
       lin *= holdGain;
     }
@@ -108,7 +119,12 @@ uniform sampler2D u_source;
 uniform sampler2D u_prev;
 uniform float u_flipY;
 uniform float u_mirror;
+uniform float u_sourceLinear;
+uniform float u_decodeSrgb;
+uniform float u_aeEnabled;
+uniform float u_aeStrength; // 1.0 for live camera / media, gentler for studio scenes
 uniform float u_aeLock;
+uniform float u_spotWeight; // 1.0 = tight spot meter around tap point, 0.0 = center-weighted matrix
 uniform vec2 u_meterPoint;
 uniform float u_dt;
 uniform float u_historyValid;
@@ -116,35 +132,86 @@ uniform float u_historyValid;
 void main() {
   float logSum = 0.0;
   float wSum = 0.0;
-  for (int iy = 0; iy < 8; iy++) {
-    for (int ix = 0; ix < 8; ix++) {
-      vec2 p = (vec2(float(ix), float(iy)) + 0.5) / 8.0;
+  float peakY = 0.0;
+  float brightAccum = 0.0;
+  float totalTaps = 0.0;
+
+  // 12x12 (144-tap) photographic center/spot-weighted + highlight-guard photometric meter
+  float spotFalloff = mix(4.2, 22.0, clamp(u_spotWeight, 0.0, 1.0));
+  float baseWeight = mix(0.28, 0.04, clamp(u_spotWeight, 0.0, 1.0));
+
+  for (int iy = 0; iy < 12; iy++) {
+    for (int ix = 0; ix < 12; ix++) {
+      vec2 p = (vec2(float(ix), float(iy)) + 0.5) / 12.0;
       float d = length(p - u_meterPoint);
-      float w = 0.25 + 0.75 * exp(-d * d * 8.0);
+      float w = baseWeight + (1.0 - baseWeight) * exp(-d * d * spotFalloff);
+
       vec2 suv = p;
       if (u_mirror > 0.5) suv.x = 1.0 - suv.x;
       if (u_flipY > 0.5) suv.y = 1.0 - suv.y;
+
       vec3 c = max(texture(u_source, suv).rgb, vec3(0.0));
-      float y = max(luma(c), 0.002);
-      logSum += log(y) * w;
+      if (u_decodeSrgb > 0.5) c = srgbToLinear(c);
+      float y = luma(c);
+      float maxCh = max(c.r, max(c.g, c.b));
+
+      // Guard against pure black letterbox or clipped hot speculars biasing geometric mean
+      float yMeter = clamp(y, 0.004, 2.5);
+      logSum += log(yMeter) * w;
       wSum += w;
+
+      peakY = max(peakY, maxCh);
+      brightAccum += smoothstep(0.76, 0.96, maxCh);
+      totalTaps += 1.0;
     }
   }
-  float curLuma = exp(logSum / max(wSum, 1e-4));
 
-  vec4 prev = u_historyValid > 0.5 ? texture(u_prev, vec2(0.5)) : vec4(curLuma, curLuma, 0.0, 1.0);
-  float alpha = 1.0 - exp(-max(u_dt, 0.016) * 8.0);
-  float smoothLuma = u_historyValid > 0.5 ? mix(prev.r, curLuma, alpha) : curLuma;
+  float curLuma = exp(logSum / max(wSum, 1e-4));
+  float clipFrac = brightAccum / max(totalTaps, 1.0);
+
+  // Target Zone V photographic exposure (0.18 linear middle grey) with natural night/highlight protection
+  float targetY = 0.18;
+  // Don't over-boost genuinely moody dark scenes into grey mush (keeps rich dark film shadows)
+  float adaptiveTarget = mix(0.115, targetY, smoothstep(0.015, 0.11, curLuma));
+  float rawGain = clamp(adaptiveTarget / max(curLuma, 0.014), 0.30, 3.6);
+
+  // Highlight protection: pull back gain when large highlight areas risk blowing out
+  float hiCeiling = mix(1.45, 0.92, smoothstep(0.04, 0.24, clipFrac));
+  float hiGuard = peakY > 0.25 ? min(1.0, hiCeiling / max(peakY * rawGain, 1e-3)) : 1.0;
+  float guardedGain = rawGain * mix(1.0, hiGuard, 0.72);
+
+  // Blend by u_aeStrength (0 when disabled, full 1.0 on live camera)
+  float targetGain = mix(1.0, clamp(guardedGain, 0.32, 3.4), clamp(u_aeStrength * u_aeEnabled, 0.0, 1.0));
+
+  vec4 prev = u_historyValid > 0.5 ? texture(u_prev, vec2(0.5)) : vec4(curLuma, curLuma, 0.0, targetGain);
+  float dt = clamp(u_dt, 0.008, 0.1);
+  float prevGain = prev.a > 0.05 ? prev.a : 1.0;
 
   float locked = u_aeLock > 0.5 ? 1.0 : 0.0;
+  float smoothLuma = mix(prev.r, curLuma, 1.0 - exp(-dt * 8.0));
   float refLuma = prev.g;
+  float nextGain = prevGain;
+
   if (locked > 0.5) {
-    if (prev.b < 0.5 || u_historyValid < 0.5) refLuma = smoothLuma;
+    if (prev.b < 0.5 || u_historyValid < 0.5) {
+      refLuma = smoothLuma;
+      nextGain = prevGain;
+    } else if (u_aeEnabled < 0.5) {
+      nextGain = 1.0;
+    }
   } else {
     refLuma = smoothLuma;
+    // Small 0.07 EV deadband eliminates micro-hunting when handheld
+    float ratio = targetGain / max(prevGain, 1e-4);
+    if (abs(log2(max(ratio, 1e-4))) > 0.07 || u_historyValid < 0.5) {
+      // Fast confident pull-down on bright light (0.18s), smooth organic rise in shadows (0.42s)
+      float tau = targetGain < prevGain ? 0.18 : 0.42;
+      float alpha = u_historyValid > 0.5 ? (1.0 - exp(-dt / tau)) : 1.0;
+      nextGain = exp(mix(log(prevGain), log(targetGain), alpha));
+    }
   }
 
-  fragColor = vec4(smoothLuma, refLuma, locked, 1.0);
+  fragColor = vec4(smoothLuma, refLuma, locked, nextGain);
 }
 `;
 

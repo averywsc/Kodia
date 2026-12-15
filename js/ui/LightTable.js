@@ -15,7 +15,7 @@ export function mountLightTable(studio, container, { redevelop }) {
   let items = [];
   let filter = 'all';
   let refreshTimer = 0;
-  const rawViewIds = new Set();
+  const viewModes = new Map(); // itemId -> 'print' | 'negative' | 'raw'
 
   const countBadge = h('span', { class: 'lt-subtitle' }, '0 items');
   const storageBadge = h('span', { class: 'lt-subtitle' }, 'On-device');
@@ -93,14 +93,25 @@ export function mountLightTable(studio, container, { redevelop }) {
     renderGrid();
   }
 
-  async function resolveCardImage(imgEl, item) {
-    const wantRaw = rawViewIds.has(item.id);
-    const key = wantRaw
-      ? (item.blobs?.rawThumb || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null) || item.blobs?.thumb)
-      : (item.blobs?.thumb || item.blobs?.developed || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null));
+  async function resolveCardImage(imgEl, item, mode) {
+    let key = null;
+    if (mode === 'negative') {
+      key = item.blobs?.negThumb || item.blobs?.thumb || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null);
+    } else if (mode === 'raw') {
+      key = item.blobs?.rawThumb || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null) || item.blobs?.thumb;
+    } else {
+      key = item.blobs?.thumb || item.blobs?.developed || (item.kind === 'still' && !item.rawIsDNG ? item.blobs?.raw : null);
+    }
     if (!key) return;
     const url = await storage.blobURL(key);
     if (url && imgEl.isConnected) imgEl.src = url;
+  }
+
+  function bathStageLabel(pct) {
+    if (pct < 34) return 'C-41 Developer Bath';
+    if (pct < 60) return 'Bleach & Fixer';
+    if (pct < 86) return 'Negative Wash';
+    return 'Printing Positive';
   }
 
   function renderGrid() {
@@ -146,74 +157,90 @@ export function mountLightTable(studio, container, { redevelop }) {
     for (const item of visible) {
       const isPending = item.status === 'queued' || item.status === 'developing';
       const isReel = item.kind === 'reel' || item.kind === 'video';
-      const showingRaw = rawViewIds.has(item.id);
+      const hasNeg = !!(item.blobs?.negThumb || item.core === 'film' || item.core === 'super8');
+      const cardMode = isPending ? (hasNeg ? 'negative' : 'print') : (viewModes.get(item.id) || 'print');
 
       const img = h('img', { class: 'lt-card__img', alt: item.name });
-      resolveCardImage(img, item);
+      resolveCardImage(img, item, cardMode);
+
+      const remSec = Math.max(0, Math.ceil(((item.developReadyAt ?? 0) - now) / 1000));
+      const durMs = Math.max(1, item.developDurationMs || 1);
+      const elapsedRatio = item.developReadyAt ? Math.max(0, Math.min(0.88, 1 - Math.max(0, item.developReadyAt - now) / durMs)) : 0;
+      const pct = Math.round((item.id === activeDevId ? Math.max(activeProg, elapsedRatio) : elapsedRatio) * 100);
 
       const statePill = isPending
-        ? h('span', { class: 'lt-pill lt-pill--amber' }, item.status === 'developing' ? 'Developing' : 'Queued')
-        : h('span', { class: `lt-pill ${showingRaw ? 'lt-pill--cyan' : 'lt-pill--green'}` }, showingRaw ? 'Raw Original' : isReel ? 'Reel Ready' : 'Developed');
+        ? h('span', { class: 'lt-pill lt-pill--amber' }, `${bathStageLabel(pct)} · ${remSec > 0 ? `${remSec}s` : `${pct}%`}`)
+        : h(
+            'span',
+            { class: `lt-pill ${cardMode === 'raw' ? 'lt-pill--cyan' : cardMode === 'negative' ? 'lt-pill--amber' : 'lt-pill--green'}` },
+            cardMode === 'raw' ? 'Raw Original' : cardMode === 'negative' ? '35mm Negative' : isReel ? 'Reel Ready' : 'Developed'
+          );
 
       const coreName = item.core === 'film' ? '35mm' : item.core === 'super8' ? 'Super 8' : item.core === 'vidicon' ? 'Vidicon' : 'Matrix';
       const corePill = h('span', { class: 'lt-pill' }, `${coreName}${isReel ? ' · Video' : ''}`);
 
       let devOverlay = null;
       if (isPending) {
-        const remSec = Math.max(0, Math.ceil(((item.developReadyAt ?? 0) - now) / 1000));
-        const pct = item.id === activeDevId ? Math.round(activeProg * 100) : 0;
-        const label = item.status === 'developing' ? `Developing · ${pct}%` : remSec > 0 ? `Developing in ${remSec}s` : 'Starting…';
         devOverlay = h(
           'div',
-          { class: 'lt-card__dev-overlay' },
-          h('span', { class: 'lt-pill lt-pill--amber' }, label),
-          h('div', { class: 'lt-dev-bar' }, h('div', { class: 'lt-dev-bar__fill', style: { width: `${Math.max(8, pct)}%` } })),
+          { class: 'lt-card__dev-strip' },
           h(
-            'button',
-            {
-              type: 'button',
-              class: 'fw-btn fw-btn--primary',
-              style: { flex: '0 0 auto', height: '30px', padding: '0 14px', fontSize: '12px' },
-              onClick: (e) => {
-                e.stopPropagation();
-                audio.playSwitchDetent(1.15);
-                queue.fastDevelopAll(item.id);
+            'div',
+            { class: 'lt-dev-strip__row' },
+            h('span', { class: 'lt-dev-strip__label' }, isReel ? 'Developing reel…' : 'Tap negative to watch & zoom grain'),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'fw-btn fw-btn--primary',
+                style: { flex: '0 0 auto', height: '26px', padding: '0 10px', fontSize: '11px' },
+                onClick: (e) => {
+                  e.stopPropagation();
+                  audio.playSwitchDetent(1.15);
+                  queue.fastDevelopAll(item.id);
+                },
               },
-            },
-            'Develop Now'
-          )
+              'Develop Now'
+            )
+          ),
+          h('div', { class: 'lt-dev-bar' }, h('div', { class: 'lt-dev-bar__fill', style: { width: `${Math.max(8, pct)}%` } }))
         );
       }
 
       const mediaBox = h(
         'div',
         {
-          class: 'lt-card__media',
+          class: `lt-card__media${cardMode === 'negative' ? ' lt-card__media--negative' : ''}`,
           onClick: () => {
-            if (isPending) return;
+            if (isPending && isReel) return;
             audio.playSwitchDetent(1.1);
-            redevelop.open(item);
+            redevelop.open(item, { initialMode: isPending ? 'develop' : cardMode === 'negative' ? 'negative' : 'positive' });
           },
         },
         img,
+        cardMode === 'negative' ? h('div', { class: 'lt-sprockets lt-sprockets--top', 'aria-hidden': 'true' }) : null,
+        cardMode === 'negative' ? h('div', { class: 'lt-sprockets lt-sprockets--bot', 'aria-hidden': 'true' }) : null,
         h('div', { class: 'lt-card__badges' }, corePill, statePill),
         devOverlay
       );
 
-      const rawBtn = h(
+      const nextModeLabel = cardMode === 'print' ? (hasNeg ? 'Neg' : 'Raw') : cardMode === 'negative' ? 'Raw' : 'Print';
+      const modeBtn = h(
         'button',
         {
           type: 'button',
           class: 'fw-btn',
-          title: 'Compare Raw Original vs Developed',
+          disabled: isPending,
+          title: 'Cycle Print · 35mm Negative · Raw Original',
           onClick: () => {
             audio.playSwitchDetent(1.0);
-            if (rawViewIds.has(item.id)) rawViewIds.delete(item.id);
-            else rawViewIds.add(item.id);
+            const order = hasNeg ? ['print', 'negative', 'raw'] : ['print', 'raw'];
+            const next = order[(order.indexOf(cardMode) + 1) % order.length];
+            viewModes.set(item.id, next);
             renderGrid();
           },
         },
-        showingRaw ? 'Developed' : 'Raw'
+        nextModeLabel
       );
 
       const redevBtn = h(
@@ -221,13 +248,13 @@ export function mountLightTable(studio, container, { redevelop }) {
         {
           type: 'button',
           class: 'fw-btn fw-btn--primary',
-          disabled: isPending,
+          disabled: isPending && isReel,
           onClick: () => {
             audio.playSwitchDetent(1.05);
-            redevelop.open(item);
+            redevelop.open(item, { initialMode: isPending ? 'develop' : cardMode === 'negative' ? 'negative' : 'positive' });
           },
         },
-        'Edit'
+        isPending ? 'Watch Dev' : 'Inspect'
       );
 
       const exportBtn = h(
@@ -272,7 +299,7 @@ export function mountLightTable(studio, container, { redevelop }) {
           'div',
           { class: 'lt-card__meta' },
           h('div', { class: 'lt-card__title-row' }, h('span', { class: 'lt-card__name' }, item.name), h('span', { class: 'lt-card__dims' }, dims)),
-          h('div', { class: 'lt-card__actions' }, redevBtn, rawBtn, exportBtn, delBtn)
+          h('div', { class: 'lt-card__actions' }, redevBtn, modeBtn, exportBtn, delBtn)
         )
       );
       grid.appendChild(card);

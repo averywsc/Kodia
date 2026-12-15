@@ -132,6 +132,12 @@ export function mountUI(studio) {
       studio.store.set('app.grid', order[(order.indexOf(cur) + 1) % order.length]);
     } else if (e.key === 'h' || e.key === 'H') {
       studio.store.toggle('app.histogram');
+    } else if (e.key === 'z' || e.key === 'Z') {
+      const steps = studio.store.get('camera.hasUltraWide') ? [0.5, 1, 2, 4, 8] : [1, 2, 4, 8];
+      const cur = studio.store.get('camera.zoom') || 1;
+      const next = steps.find((s) => s > cur + 0.15) ?? steps[0];
+      studio.audio.playSwitchDetent(1.05);
+      studio.camera.setLens(next);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       studio.camera.nudgeEV(1 / 3);

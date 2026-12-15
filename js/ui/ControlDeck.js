@@ -734,7 +734,68 @@ export function mountControlDeck(studio, container, { onClose = null } = {}) {
       'Save Current Look as Recipe'
     );
 
+    // Lens & Multi-Camera Switcher (1x · 2x · 4x Tele · 8x Tele + physical camera picker)
+    const lensOpts = [
+      ...(store.get('camera.hasUltraWide') ? [{ value: 0.5, label: '0.5×' }] : []),
+      { value: 1, label: '1×' },
+      { value: 2, label: '2×' },
+      { value: 4, label: '4× Tele' },
+      { value: 8, label: '8× Tele' },
+    ];
+    const nearestLens = (z) => {
+      let best = 1;
+      let dist = Infinity;
+      for (const o of lensOpts) {
+        const d = Math.abs(Math.log((z || 1) / o.value));
+        if (d < dist) {
+          dist = d;
+          best = o.value;
+        }
+      }
+      return best;
+    };
+    const lensBank = createSegmentedBank({
+      options: lensOpts,
+      value: nearestLens(store.get('camera.zoom')),
+      audio,
+      onChange: (v) => camera.setLens(v),
+    });
+    unsubs.push(store.subscribe('camera.zoom', (z) => lensBank.setValue(nearestLens(z))));
+
+    const deviceList = h('div', { class: 'dx-list' });
+    const renderDevices = () => {
+      clear(deviceList);
+      const devices = store.get('camera.devices') || [];
+      const activeId = store.get('camera.activeDeviceId');
+      if (devices.length <= 1) return;
+      for (const d of devices) {
+        const active = d.deviceId === activeId;
+        deviceList.appendChild(
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `fw-btn${active ? ' fw-btn--primary' : ''}`,
+              style: { textAlign: 'left', height: '34px', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+              onClick: () => {
+                audio.playSwitchDetent(1.05);
+                camera.selectDevice(d.deviceId).catch((err) => studio.toast(err.userMessage ?? err.message, 'warn'));
+              },
+            },
+            d.label
+          )
+        );
+      }
+    };
+    unsubs.push(store.subscribe('camera.devices', renderDevices));
+    unsubs.push(store.subscribe('camera.activeDeviceId', renderDevices));
+    renderDevices();
+
     return [
+      createSection('Lens & Telephoto', null, [
+        lensBank.el,
+        deviceList,
+      ]),
       createSection('Viewfinder Tools', null, [
         h('div', { class: 'detent__row' }, h('span', { class: 'detent__label' }, 'Composition Grid')),
         gridBank.el,
@@ -748,6 +809,11 @@ export function mountControlDeck(studio, container, { onClose = null } = {}) {
       ]),
       createSection('Saved Film Recipes', null, [recipeList, saveRecipeBtn]),
       createSection('Exposure & Focus', null, [
+        bindToggle('camera.autoExposure', {
+          label: 'Auto Exposure',
+          sub: 'Highlight-protected center & tap-to-meter exposure',
+          variant: 'green',
+        }).el,
         bindSlider('camera.ev', {
           label: 'Exposure',
           min: -3,

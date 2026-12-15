@@ -201,6 +201,7 @@ export class Studio {
     this.lastState = null;
     this.lastCtx = null;
     this.forceExecute = true;
+    this.aeSettleUntil = 0;
     this.raf = 0;
     this.frameErrors = 0;
     this.wasLive = false;
@@ -332,6 +333,14 @@ export class Studio {
       if (this.source.kind === 'camera' || this.source.kind === 'pattern' || this.source.kind === 'none') this.useCamera();
     });
     this.bus.on('storage:changed', () => this.#updateStorageTelemetry());
+    this.bus.on('camera:meter', () => {
+      this.aeSettleUntil = performance.now() / 1000 + 1.1;
+      this.forceExecute = true;
+    });
+    this.bus.on('source:changed', () => {
+      this.aeSettleUntil = performance.now() / 1000 + 1.1;
+      this.pool?.resetPersistent?.('aeMeter');
+    });
 
     this.store.subscribe('camera.mirror', (mirror) => {
       if (this.source.kind === 'camera') this.source.mirror = mirror;
@@ -599,7 +608,8 @@ export class Studio {
     } else if (temporal === 'tube') {
       advance = true;
     } else {
-      advance = fresh || this.forceExecute || state !== this.lastState;
+      const aeSettling = state.camera.autoExposure !== false && this.source.kind === 'image' && t < this.aeSettleUntil;
+      advance = fresh || this.forceExecute || state !== this.lastState || aeSettling;
     }
 
     if (advance) {

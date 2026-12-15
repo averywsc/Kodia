@@ -78,7 +78,24 @@ export function mountTransportBar(studio, container) {
   const sourceCluster = h('div', { class: 'source-cluster' }, camKey.btn, sceneKey.btn, importKey.btn);
 
   // ── Zoom Pill · Iconic Shutter · Still Snap ──
-  const zoomValEl = h('span', { class: 'zoom-rocker__val' }, '1.0×');
+  const zoomValEl = h(
+    'button',
+    {
+      type: 'button',
+      class: 'zoom-rocker__val',
+      title: 'Tap to cycle 1× · 2× · 4× · 8× telephoto',
+      style: { background: 'transparent', border: 0, cursor: 'pointer', padding: 0 },
+      onClick: () => {
+        audio.unlock();
+        audio.playSwitchDetent(1.05);
+        const steps = store.get('camera.hasUltraWide') ? [0.5, 1, 2, 4, 8] : [1, 2, 4, 8];
+        const cur = store.get('camera.zoom') || 1;
+        const next = steps.find((s) => s > cur + 0.15) ?? steps[0];
+        camera.setLens(next);
+      },
+    },
+    '1.0×'
+  );
   const bindRocker = (btn, dir) => {
     const start = (e) => {
       e.preventDefault();
@@ -172,7 +189,10 @@ export function mountTransportBar(studio, container) {
     try {
       const all = await studio.storage.getAll('items');
       const last = all[all.length - 1];
-      const key = last?.blobs?.thumb || last?.blobs?.developed || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null);
+      const isPending = last?.status === 'queued' || last?.status === 'developing';
+      const key = isPending
+        ? (last?.blobs?.negThumb || last?.blobs?.thumb || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null))
+        : (last?.blobs?.thumb || last?.blobs?.developed || (last?.kind === 'still' && !last?.rawIsDNG ? last?.blobs?.raw : null));
       if (!key) {
         thumbImg.hidden = true;
         return;

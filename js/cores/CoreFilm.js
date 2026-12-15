@@ -185,7 +185,8 @@ export function appendEmulsionPasses(
       scratch.bwFilterTint[1] = filt[1];
       scratch.bwFilterTint[2] = filt[2];
 
-      const negView = allowNegativeView && stock.process === 'negative' && ctx.state.app.view === 'negative';
+      const negView = (allowNegativeView || ctx.allowNegativeView) && ctx.state.app.view === 'negative';
+      const developPhase = ctx.developPhase != null ? ctx.developPhase : -1;
       const grainSeed =
         ctx.grainSeed != null
           ? ctx.grainSeed
@@ -212,6 +213,7 @@ export function appendEmulsionPasses(
         u_process: stock.process === 'reversal' ? 1 : 0,
         u_bw: stock.bw ? 1 : 0,
         u_negativeView: negView ? 1 : 0,
+        u_developPhase: developPhase,
         u_castMat: scratch.castMat,
         u_crosstalkMat: scratch.crosstalkMat,
         u_scanMat: scratch.scanMat,

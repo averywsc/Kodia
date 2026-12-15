@@ -119,6 +119,36 @@ export function mountFirmwareOSD(studio, overlayEl) {
   }
   setInterval(drawHistogram, 180);
 
+  // Optical / Telephoto Lens Selector Pill (0.5x when available · 1x · 2x · 4x · 8x)
+  const LENS_DEFS = [
+    { factor: 0.5, label: '.5×', title: '0.5× Ultra Wide', ultraOnly: true },
+    { factor: 1, label: '1×', title: '1× Main Wide Lens' },
+    { factor: 2, label: '2×', title: '2× Medium' },
+    { factor: 4, label: '4×', title: '4× Telephoto' },
+    { factor: 8, label: '8×', title: '8× Super Telephoto' },
+  ];
+  const lensBtns = LENS_DEFS.map((def) => {
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'vf-lens-btn',
+        title: def.title,
+        'aria-label': def.title,
+        hidden: !!def.ultraOnly,
+        onClick: () => {
+          studio.audio.unlock();
+          studio.audio.playSwitchDetent(def.factor >= 4 ? 1.15 : def.factor < 1 ? 0.85 : 1.0);
+          studio.camera.setLens(def.factor);
+        },
+      },
+      def.label
+    );
+    return { ...def, btn };
+  });
+  const lensBar = h('div', { class: 'vf-lens-bar', role: 'group', 'aria-label': 'Camera Lens Zoom' }, ...lensBtns.map((b) => b.btn));
+  lensBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+
   // Full-Frame Compare Labels
   const compareLabels = h(
     'div',
@@ -173,7 +203,7 @@ export function mountFirmwareOSD(studio, overlayEl) {
   const flashEl = h('div', { class: 'vf-shutter-flash' });
   const dropEl = h('div', { class: 'vf-dropzone' }, 'Drop photo, RAW DNG, or video to load');
 
-  overlayEl.append(gridHost, optics, topOsd, histBox, compareLabels, countdownEl, reticle, videoBar, flashEl, dropEl);
+  overlayEl.append(gridHost, optics, topOsd, histBox, lensBar, compareLabels, countdownEl, reticle, videoBar, flashEl, dropEl);
 
   let hideReticleTimer = 0;
 
@@ -227,6 +257,35 @@ export function mountFirmwareOSD(studio, overlayEl) {
 
     histBox.hidden = !s.app.histogram;
     compareLabels.hidden = !s.app.compare || s.loupe.enabled;
+    lensBar.hidden = s.loupe.enabled || s.app.compare;
+
+    // Update 1x / 2x / 4x / 8x lens bar active highlight & live readout
+    const curZoom = s.camera.zoom || 1;
+    const visibleLenses = lensBtns.filter((b) => {
+      const show = !b.ultraOnly || !!s.camera.hasUltraWide;
+      b.btn.hidden = !show;
+      return show;
+    });
+    let best = visibleLenses[0];
+    let bestDist = Infinity;
+    for (const item of visibleLenses) {
+      const d = Math.abs(Math.log(curZoom / item.factor));
+      if (d < bestDist) {
+        bestDist = d;
+        best = item;
+      }
+    }
+    for (const item of visibleLenses) {
+      const active = item === best;
+      item.btn.classList.toggle('is-active', active);
+      item.btn.setAttribute('aria-pressed', String(active));
+      if (active && Math.abs(curZoom - item.factor) > 0.14) {
+        item.btn.textContent = `${curZoom.toFixed(1)}×`;
+      } else {
+        item.btn.textContent = item.label;
+      }
+    }
+
     countdownEl.hidden = !(s.app.timerRemaining > 0);
     if (s.app.timerRemaining > 0) countdownEl.textContent = String(s.app.timerRemaining);
 

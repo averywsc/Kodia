@@ -18,10 +18,25 @@ import { EXPOSURE } from '../core/Presets.js';
 
 const PREVIEW_FPS = 30;
 const DIGITAL_HEADROOM = 2; // extra digital zoom beyond the hardware tele end
-const DIGITAL_ONLY_MAX = 4; // digital zoom range when the track has no zoom capability
+const DIGITAL_ONLY_MAX = 8; // full 1x -> 2x -> 4x -> 8x telephoto range on every sensor/source
 const ZOOM_RATE = 1.1; // ln(zoom) per second at full rocker deflection
 const REFOCUS_MS = 2500;
 const SHUTTER_UNITS_PER_SECOND = 10000; // MediaTrack exposureTime is in 100 µs units
+
+function classifyLensLabel(label = '') {
+  const s = String(label).toLowerCase();
+  const isFront = /\b(front|user|facetime|selfie|truedepth)\b/.test(s);
+  const isBack = !isFront && /\b(back|rear|environment|world|triple|dual|telephoto|ultra|wide)\b/.test(s);
+  const isUnified = /\b(triple|dual\s*wide|dual\s*camera|multi|logical)\b/.test(s);
+  const isUltraWide = !isUnified && /\b(ultra[\s-]*wide|0\.5x?|uw\b|macro)\b/.test(s);
+  const isTelephoto = !isUnified && /\b(telephoto|tele\b|periscope|3x|4x|5x|zoom\s*lens)\b/.test(s);
+  const isMainWide = !isFront && !isUltraWide && !isTelephoto && (isUnified || isBack || /\b(wide|main|camera2?\s*0)\b/.test(s));
+  let teleFactor = 4;
+  const m = s.match(/\b([2-8])(?:\.\d+)?x\b/);
+  if (m) teleFactor = Number(m[1]);
+  else if (/periscope/.test(s)) teleFactor = 5;
+  return { isFront, isBack, isUnified, isUltraWide, isTelephoto, isMainWide, teleFactor };
+}
 
 const ERROR_MESSAGES = {
   NotAllowedError: 'CAMERA ACCESS DENIED — grant permission in the browser.',
@@ -51,12 +66,24 @@ export class CameraManager {
     target: null,
     velocity: 0,
     dir: 0,
+    min: 1,
     max: DIGITAL_ONLY_MAX,
     hasHw: false,
     hwMin: 1,
     hwMax: 1,
+    hwBase: 1, // hardware zoom value that corresponds to optical 1.0x on the active sensor
     hwActual: 1,
+    lensBaseZoom: 1, // physical lens magnification relative to main 1x wide (0.5, 1, or 3..5)
   };
+  #rearLenses = {
+    unified: null,
+    wide: null,
+    ultrawide: null,
+    telephoto: null,
+    teleFactor: 4,
+    all: [],
+  };
+  #switchingLens = false;
 
   constructor(store, bus) {
     this.store = store;
@@ -120,7 +147,26 @@ export class CameraManager {
       .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `CAMERA ${i + 1}`, groupId: d.groupId }));
   }
 
-  async start({ audio = true, fps = null, deviceId, facing } = {}) {
+  async #discoverRearLenses() {
+    const devices = await this.listDevices().catch(() => []);
+    const rear = { unified: null, wide: null, ultrawide: null, telephoto: null, teleFactor: 4, all: devices };
+    for (const d of devices) {
+      const info = classifyLensLabel(d.label);
+      if (info.isFront) continue;
+      if (info.isUnified && !rear.unified) rear.unified = d;
+      if (info.isUltraWide && !rear.ultrawide) rear.ultrawide = d;
+      if (info.isTelephoto && !rear.telephoto) {
+        rear.telephoto = d;
+        rear.teleFactor = info.teleFactor;
+      }
+      if (info.isMainWide && !info.isUnified && !rear.wide) rear.wide = d;
+    }
+    this.#rearLenses = rear;
+    this.store.set('camera.devices', devices);
+    return rear;
+  }
+
+  async start({ audio = true, fps = null, deviceId, facing, initialZoom = 1, lensBaseZoom = null, _skipAutoWide = false } = {}) {
     if (!CameraManager.supported()) {
       throw this.#fail(new Error('getUserMedia unsupported'), 'MEDIA CAPTURE UNSUPPORTED IN THIS BROWSER.');
     }
@@ -170,6 +216,27 @@ export class CameraManager {
       stream.getTracks().forEach((t) => t.stop());
       throw this.#fail(new Error('No video track'), 'NO CAMERA SENSOR FOUND.');
     }
+
+    // Discover physical multi-lens rear cameras and guarantee we boot onto the 1x Main / Unified lens
+    const rear = await this.#discoverRearLenses();
+    if (!_skipAutoWide && !wantDevice && wantFacing !== 'user') {
+      const curSettings = this.videoTrack.getSettings?.() ?? {};
+      const curId = curSettings.deviceId;
+      const curInfo = classifyLensLabel(this.videoTrack.label);
+      const preferred = rear.unified || rear.wide;
+      if (preferred && preferred.deviceId && preferred.deviceId !== curId && (curInfo.isUltraWide || curInfo.isTelephoto || (rear.unified && !curInfo.isUnified))) {
+        return this.start({
+          audio: !!this.audioTrack || (audio && !this.audioDenied),
+          fps,
+          deviceId: preferred.deviceId,
+          facing: wantFacing,
+          initialZoom,
+          lensBaseZoom: 1,
+          _skipAutoWide: true,
+        });
+      }
+    }
+
     this.videoTrack.addEventListener('ended', this.#onTrackEnded);
 
     this.video.srcObject = stream;
@@ -180,19 +247,34 @@ export class CameraManager {
     }
     await this.#waitForVideo();
 
-    this.#readCapabilities();
+    this.#readCapabilities(lensBaseZoom);
     this.#initImageCapture();
     this.#armFrameCallback();
 
-    this.#zoom.current = 1;
-    this.#zoom.target = null;
-    this.#zoom.velocity = 0;
-    this.#zoom.dir = 0;
-    if (this.#zoom.hasHw) await this.#coalesce('zoom', { zoom: this.#zoom.hwMin });
-    this.#zoom.hwActual = this.#zoom.hasHw ? this.settings.zoom ?? this.#zoom.hwMin : 1;
+    const zm = this.#zoom;
+    zm.current = clamp(initialZoom ?? 1, zm.min, zm.max);
+    zm.target = null;
+    zm.velocity = 0;
+    zm.dir = 0;
+    if (zm.hasHw) {
+      // Snap strictly to true 1.0x optical wide (never 0.5x hwMin!)
+      const hwStart = clamp((zm.current / zm.lensBaseZoom) * zm.hwBase, zm.hwMin, zm.hwMax);
+      await this.#coalesce('zoom', { zoom: hwStart });
+      zm.hwActual = this.settings.zoom ?? hwStart;
+    } else {
+      zm.hwActual = 1;
+    }
     this.#publishZoom();
 
-    this.store.merge('camera', { torch: false, focusLock: false, exposureLock: false, afLockMode: 'none', aeLockMode: 'none' });
+    this.store.merge('camera', {
+      torch: false,
+      focusLock: false,
+      exposureLock: false,
+      afLockMode: 'none',
+      aeLockMode: 'none',
+      meterSpot: false,
+      meterPoint: { x: 0.5, y: 0.5 },
+    });
     await this.#syncExposureComp();
 
     this.bus.emit('camera:started', this.describe());
@@ -211,10 +293,28 @@ export class CameraManager {
     this.#photoCaps = null;
     this.#slots.clear();
     this.video.srcObject = null;
+    if (!keepStatus) {
+      this.#zoom.hasHw = false;
+      this.#zoom.min = 1;
+      this.#zoom.max = DIGITAL_ONLY_MAX;
+      this.#zoom.hwBase = 1;
+      this.#zoom.lensBaseZoom = 1;
+      this.#zoom.current = clamp(this.#zoom.current, 1, DIGITAL_ONLY_MAX);
+    }
     this.store.merge('camera', {
       active: false,
       torch: false,
-      ...(keepStatus ? {} : { status: 'off' }),
+      ...(keepStatus
+        ? {}
+        : {
+            status: 'off',
+            hasUltraWide: false,
+            hasTelephoto: false,
+            activeLensRole: 'wide',
+            lensBaseZoom: 1,
+            zoomMin: 1,
+            zoomMax: DIGITAL_ONLY_MAX,
+          }),
     });
   }
 
@@ -301,20 +401,42 @@ export class CameraManager {
     });
   }
 
-  #readCapabilities() {
+  #readCapabilities(explicitBaseZoom = null) {
     const track = this.videoTrack;
     const caps = track.getCapabilities?.() ?? {};
     const settings = track.getSettings?.() ?? {};
     this.caps = caps;
     this.settings = settings;
 
+    const info = classifyLensLabel(track.label);
     const zm = this.#zoom;
     zm.hasHw = !!caps.zoom && caps.zoom.max > caps.zoom.min;
     zm.hwMin = zm.hasHw ? caps.zoom.min : 1;
     zm.hwMax = zm.hasHw ? caps.zoom.max : 1;
-    zm.max = zm.hasHw ? (zm.hwMax / zm.hwMin) * DIGITAL_HEADROOM : DIGITAL_ONLY_MAX;
+    // Phones expose 0.5..10 or 1..10 (hwBase = 1); some UVC webcams expose 100..500 (hwBase = hwMin)
+    zm.hwBase = zm.hasHw ? (zm.hwMin > 2 ? zm.hwMin : 1) : 1;
+    zm.lensBaseZoom =
+      explicitBaseZoom != null
+        ? explicitBaseZoom
+        : info.isUltraWide
+          ? 0.5
+          : info.isTelephoto
+            ? info.teleFactor
+            : 1;
 
     const facing = settings.facingMode || this.store.get('camera.facing');
+    const isRear = facing !== 'user';
+    const hwUltraWide = zm.hasHw && zm.hwMin / zm.hwBase < 0.85;
+    const hasUltraWide = isRear && (hwUltraWide || !!this.#rearLenses.ultrawide);
+    const hasTelephoto = isRear && ((zm.hasHw && (zm.hwMax / zm.hwBase) * zm.lensBaseZoom >= 2.5) || !!this.#rearLenses.telephoto);
+    const activeLensRole = info.isUltraWide ? 'ultrawide' : info.isTelephoto ? 'telephoto' : 'wide';
+
+    zm.min = hasUltraWide ? 0.5 : zm.hasHw ? Math.min(1, Math.max(0.5, (zm.hwMin / zm.hwBase) * zm.lensBaseZoom)) : 1;
+    zm.max = Math.max(
+      DIGITAL_ONLY_MAX,
+      zm.hasHw ? (zm.hwMax / zm.hwBase) * zm.lensBaseZoom * DIGITAL_HEADROOM : DIGITAL_ONLY_MAX
+    );
+
     const maxFps = caps.frameRate?.max ?? settings.frameRate ?? PREVIEW_FPS;
     const summary = {
       zoom: zm.hasHw,
@@ -343,7 +465,12 @@ export class CameraManager {
       audio: !!this.audioTrack,
       mirror: facing === 'user',
       torchSupported: !!caps.torch,
+      zoomMin: zm.min,
       zoomMax: zm.max,
+      hasUltraWide,
+      hasTelephoto,
+      activeLensRole,
+      lensBaseZoom: zm.lensBaseZoom,
       maxFps: Math.round(maxFps),
       supportsHighFps: maxFps >= 60,
       isoRange: caps.iso ? [caps.iso.min, caps.iso.max] : null,
@@ -453,7 +580,7 @@ export class CameraManager {
 
   setZoom(z, { glide = true } = {}) {
     const zm = this.#zoom;
-    const value = clamp(z, 1, zm.max);
+    const value = clamp(z, zm.min, zm.max);
     if (glide) {
       zm.target = value;
     } else {
@@ -462,6 +589,68 @@ export class CameraManager {
       zm.velocity = 0;
       this.#commitZoom();
     }
+  }
+
+  /**
+   * Switch to a standard optical/telephoto lens factor (e.g. 0.5x, 1x, 2x, 4x, 8x).
+   * Uses continuous hardware optical zoom on unified multi-lens cameras (iPhone Triple / Android
+   * logical camera), seamlessly switches physical rear sensors when lenses are exposed separately,
+   * and extends smoothly with linear GPU digital zoom up to 8x+ everywhere.
+   */
+  async setLens(factor) {
+    const zm = this.#zoom;
+    const target = clamp(Number(factor) || 1, zm.min, zm.max);
+    const cam = this.store.get('camera');
+    const isRear = this.active && cam.facing !== 'user' && !this.store.get('capture.recording');
+
+    if (isRear && !this.#switchingLens) {
+      const curInfo = classifyLensLabel(this.videoTrack?.label);
+      const curId = cam.activeDeviceId;
+      const rear = this.#rearLenses;
+      const hwCanCover =
+        zm.hasHw &&
+        (target / zm.lensBaseZoom) * zm.hwBase >= zm.hwMin - 0.02 &&
+        (target / zm.lensBaseZoom) * zm.hwBase <= zm.hwMax + 0.02;
+
+      if (!curInfo.isUnified && !hwCanCover) {
+        let nextDevice = null;
+        let nextBase = 1;
+        if (target < 0.85 && rear.ultrawide && rear.ultrawide.deviceId !== curId) {
+          nextDevice = rear.ultrawide;
+          nextBase = 0.5;
+        } else if (target >= 3.5 && rear.telephoto && rear.telephoto.deviceId !== curId) {
+          nextDevice = rear.telephoto;
+          nextBase = rear.teleFactor;
+        } else if (target >= 0.85 && target < 3.5 && (curInfo.isUltraWide || curInfo.isTelephoto)) {
+          const main = rear.unified || rear.wide;
+          if (main && main.deviceId !== curId) {
+            nextDevice = main;
+            nextBase = 1;
+          }
+        }
+        if (nextDevice) {
+          this.#switchingLens = true;
+          try {
+            await this.start({
+              audio: !!this.audioTrack || !this.audioDenied,
+              deviceId: nextDevice.deviceId,
+              facing: 'environment',
+              initialZoom: target,
+              lensBaseZoom: nextBase,
+              _skipAutoWide: true,
+            });
+            return target;
+          } catch (err) {
+            console.warn('[camera] physical lens switch failed; falling back to smooth zoom', err);
+          } finally {
+            this.#switchingLens = false;
+          }
+        }
+      }
+    }
+
+    this.setZoom(target, { glide: true });
+    return target;
   }
 
   /** Advance zoom glide; called once per display frame by the Studio loop. */
@@ -480,15 +669,15 @@ export class CameraManager {
         this.#commitZoom();
         return;
       }
-      desired = clamp(err * 6, -ZOOM_RATE * 2, ZOOM_RATE * 2);
+      desired = clamp(err * 8, -ZOOM_RATE * 3.5, ZOOM_RATE * 3.5);
     }
-    const k = 1 - Math.exp(-dt * 10);
+    const k = 1 - Math.exp(-dt * 14);
     zm.velocity += (desired - zm.velocity) * k;
     if (Math.abs(zm.velocity) < 1e-4 && desired === 0) {
       zm.velocity = 0;
       return;
     }
-    const next = clamp(zm.current * Math.exp(zm.velocity * dt), 1, zm.max);
+    const next = clamp(zm.current * Math.exp(zm.velocity * dt), zm.min, zm.max);
     if (next === zm.current) {
       zm.velocity = 0;
       return;
@@ -500,7 +689,7 @@ export class CameraManager {
   #commitZoom() {
     const zm = this.#zoom;
     if (zm.hasHw && this.active) {
-      const hwWanted = clamp(zm.hwMin * zm.current, zm.hwMin, zm.hwMax);
+      const hwWanted = clamp((zm.current / zm.lensBaseZoom) * zm.hwBase, zm.hwMin, zm.hwMax);
       if (Math.abs(hwWanted - zm.hwActual) > 1e-3) {
         this.#coalesce('zoom', { zoom: hwWanted }).then((ok) => {
           if (ok) zm.hwActual = this.settings.zoom ?? hwWanted;
@@ -513,8 +702,8 @@ export class CameraManager {
 
   #publishZoom() {
     const zm = this.#zoom;
-    const hwFactor = zm.hasHw ? zm.hwActual / zm.hwMin : 1;
-    const digital = Math.max(1, zm.current / hwFactor);
+    const hwEffective = zm.hasHw ? (zm.hwActual / zm.hwBase) * zm.lensBaseZoom : zm.lensBaseZoom;
+    const digital = Math.max(1, zm.current / Math.max(hwEffective, 0.25));
     this.store.batch(() => {
       this.store.set('camera.zoom', zm.current);
       this.store.set('camera.digitalZoom', digital);
@@ -549,7 +738,7 @@ export class CameraManager {
 
   async meterAt(x, y) {
     const point = { x: clamp(x, 0, 1), y: clamp(y, 0, 1) };
-    this.store.set('camera.meterPoint', point);
+    this.store.merge('camera', { meterPoint: point, meterSpot: true });
     let hardware = false;
     if (this.active && !this.store.get('camera.exposureLock')) {
       const c = {};
@@ -599,7 +788,11 @@ export class CameraManager {
       }
     }
     // 'software' → the input pass freezes its metered reference and counter-gains scene changes.
-    this.store.merge('camera', { exposureLock: !!locked, aeLockMode: mode });
+    this.store.merge('camera', {
+      exposureLock: !!locked,
+      aeLockMode: mode,
+      ...(!locked ? { meterSpot: false, meterPoint: { x: 0.5, y: 0.5 } } : {}),
+    });
     await this.#syncExposureComp();
     this.bus.emit('camera:lock', { kind: 'exposure', locked: !!locked, mode });
     return mode;

@@ -17,10 +17,12 @@ uniform vec2 u_imageSize;
 
 uniform float u_loupeEnabled;
 uniform vec2 u_loupeCenter; // Image UV (GL orientation)
-uniform float u_loupeZoom;  // 1.0 .. 4.0 (400%)
+uniform float u_loupeZoom;  // 1.0 .. 6.0 (600%)
 uniform float u_loupeRadius; // Fraction of shorter viewport edge
 uniform float u_loupeSplit; // Wiper position [0..1] across lens diameter (left = raw, right = dev)
 uniform float u_compare;    // 1 = full-frame Before (Raw) | After (Developed) split compare
+uniform float u_viewZoom;   // 1.0 .. 6.0 full-canvas pan & zoom for inspecting silver-halide grain
+uniform vec2 u_viewPan;     // Focal center in image UV [0..1]
 uniform vec2 u_rawScale;    // Optional alignment transform when frame is inset (Super 8 overscan)
 uniform vec2 u_rawOffset;
 
@@ -36,14 +38,18 @@ vec3 toDisplay(vec3 lin) {
 }
 
 void main() {
-  vec3 devLin = texture(u_image, v_uv).rgb;
-  vec3 srgb = toDisplay(devLin);
+  float vZoom = max(u_viewZoom, 1.0);
+  vec2 vPan = vZoom > 1.001 ? u_viewPan : vec2(0.5);
+  vec2 viewUv = vPan + (v_uv - 0.5) / vZoom;
+  float inFrame = step(0.0, viewUv.x) * step(viewUv.x, 1.0) * step(0.0, viewUv.y) * step(viewUv.y, 1.0);
+  vec3 devLin = inFrame > 0.5 ? texture(u_image, clamp(viewUv, 0.0, 1.0)).rgb : vec3(0.012);
+  vec3 srgb = inFrame > 0.5 ? toDisplay(devLin) : vec3(0.035);
 
   // Full-frame live Before / After split-screen comparison (left = raw sensor, right = developed)
   if (u_compare > 0.5 && u_loupeEnabled < 0.5) {
-    vec2 rawUv = (v_uv - u_rawOffset) / max(u_rawScale, vec2(1e-4));
-    float inRaw = step(0.0, rawUv.x) * step(rawUv.x, 1.0) * step(0.0, rawUv.y) * step(rawUv.y, 1.0);
-    vec3 rawSrgb = inRaw > 0.5 ? toDisplay(texture(u_raw, clamp(rawUv, 0.0, 1.0)).rgb) : vec3(0.03);
+    vec2 rawUv = (viewUv - u_rawOffset) / max(u_rawScale, vec2(1e-4));
+    float inRaw = inFrame * step(0.0, rawUv.x) * step(rawUv.x, 1.0) * step(0.0, rawUv.y) * step(rawUv.y, 1.0);
+    vec3 rawSrgb = inRaw > 0.5 ? toDisplay(texture(u_raw, clamp(rawUv, 0.0, 1.0)).rgb) : vec3(0.035);
     float pxW = 1.0 / max(u_resolution.x, 1.0);
     float side = smoothstep(-pxW, pxW, v_uv.x - 0.5);
     srgb = mix(rawSrgb, srgb, side);
@@ -66,8 +72,9 @@ void main() {
     }
 
     if (dist < r) {
-      // Magnify up to 400% around the loupe focal point
-      vec2 zoomUv = u_loupeCenter + (v_uv - u_loupeCenter) / max(u_loupeZoom, 1.0);
+      // Magnify up to 600% around the loupe focal point (respecting canvas zoom & pan)
+      vec2 loupeImgCenter = vPan + (u_loupeCenter - 0.5) / vZoom;
+      vec2 zoomUv = loupeImgCenter + (v_uv - u_loupeCenter) / max(u_loupeZoom * vZoom, 1.0);
       vec2 rawUv = (zoomUv - u_rawOffset) / max(u_rawScale, vec2(1e-4));
 
       float inImg = step(0.0, zoomUv.x) * step(zoomUv.x, 1.0) * step(0.0, zoomUv.y) * step(zoomUv.y, 1.0);
